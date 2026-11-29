@@ -21,6 +21,7 @@ import { addSound } from '../audio/soundtrack.js';
 import { verify } from '../qc/verify.js';
 import { prepareFootage } from '../footage/prepare.js';
 import { transcribe } from '../audio/transcribe.js';
+import { matte } from '../footage/matte.js';
 
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 const TEXT_EXT = /\.(html?|js|mjs|css|json|md|txt|svg|vtt|srt)$/i;
@@ -162,6 +163,16 @@ const TOOLS = [
       const out = writable(dir, path.relative(dir, path.join(path.dirname(a), 'words.json')));
       const r = await transcribe(a, { out, lang: lang || null, model });
       return text(`${r.words.length} words (${r.lang}) in ${path.relative(dir, r.file)}: ${r.words.map((w) => w.w).join(' ').slice(0, 600)}`);
+    },
+  },
+  {
+    name: 'matte',
+    description: 'Cut the person out of prepared footage (no ML model: GrabCut steered by a face-tracked head-and-body shape; needs Python with opencv-python). Then the page can put big words and 3D BEHIND the person with loadFootage().cut(canvas, t). Takes about a second per frame: say so first. Look at the edges in stills before going on.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, folder: { type: 'string', default: 'film/footage' } }, required: ['film'] },
+    run: async ({ film, folder = 'film/footage' }) => {
+      const dir = existingFilm(film);
+      const r = await matte(inside(dir, folder));
+      return text(`Cut out ${r.frames} frames in ${folder}/matte. In the page: await clip.cut(cutCanvas, t), with the words behind it in a layer below the canvas.`);
     },
   },
   {

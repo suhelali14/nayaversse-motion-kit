@@ -14,8 +14,32 @@ export async function loadFootage(base = 'footage/') {
   const index = (t) => Math.max(0, Math.min(meta.frames - 1, Math.floor(t * meta.fps + 1e-6)));
   const url = (i) => `${b}${String(i).padStart(5, '0')}.jpg`;
   const shown = new WeakMap();
+  const fimg = new Image(), mimg = new Image();
+  let cutAt = -1;
   return {
     ...meta,
+    /** True when `motion-kit matte` has cut the person out of this footage. */
+    hasMatte: Boolean(meta.matte),
+    /**
+     * Draws the person, cut out of the frame for time t, into a 2D canvas the size of the stage.
+     * Layer it above whatever should pass behind them (big words, 3D) and below what passes in front.
+     */
+    async cut(cv, t) {
+      const i = index(t);
+      if (cutAt !== i) {
+        cutAt = i;
+        fimg.src = url(i);
+        mimg.src = `${b}${meta.matte || 'matte/'}${String(i).padStart(5, '0')}.png`;
+        try { await Promise.all([fimg.decode(), mimg.decode()]); } catch { /* a missing matte shows nothing */ }
+      }
+      const g = cv.getContext('2d');
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, cv.width, cv.height);
+      g.drawImage(fimg, 0, 0, cv.width, cv.height);
+      g.globalCompositeOperation = 'destination-in';
+      g.drawImage(mimg, 0, 0, cv.width, cv.height);
+      g.globalCompositeOperation = 'source-over';
+    },
     base: b,
     index,
     url,
@@ -63,7 +87,7 @@ export function captionLines(words, { maxChars = 20, maxWords = 4, gap = 0.45 } 
  * Draws the caption for time t into el: the line being spoken, each word popping in as it is said,
  * the word being said in the highlight colour. Call it every frame.
  */
-export function caption(el, lines, t, { hold = 0.25, lead = 0.04, highlight = '#ff8a3d', color = '#ffffff' } = {}) {
+export function caption(el, lines, t, { hold = 0.25, lead = 0.04, highlight = '#ff8a3d', color = '#ffffff', emphasis = null } = {}) {
   // the last line that has started, while it is still being said (plus a short hold)
   let i = -1;
   for (let k = 0; k < lines.length; k++) if (t >= lines[k].t0 - lead) i = k;
@@ -83,6 +107,9 @@ export function caption(el, lines, t, { hold = 0.25, lead = 0.04, highlight = '#
     const now = said && (t < w.t + w.d + 0.05 || k === line.words.length - 1);
     s.style.opacity = String(said ? 1 : 0);
     s.style.transform = `translateY(${((1 - k1) * 14).toFixed(1)}px) scale(${(0.86 + 0.14 * k1).toFixed(3)})`;
-    s.style.color = now ? highlight : color;
+    // with an emphasis list, those words carry the colour and the word being said pops a little
+    const key = w.w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    s.style.color = emphasis ? (emphasis.has(key) ? highlight : color) : (now ? highlight : color);
+    if (emphasis) s.style.transform += now ? ' scale(1.06)' : '';
   });
 }

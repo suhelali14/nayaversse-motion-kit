@@ -1,0 +1,355 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Day 1 · motion-kit</title>
+<!--
+  Day 1's opening, re-made with motion-kit from the raw takes (IMG_3823, IMG_3819): six shots,
+  alternating the speaker and full 3D, text behind him, objects orbiting in front of and behind him.
+  The words are his, as said. 9:16, 16.2 s.
+
+  To run it with your own clip: prepare footage/ (and punch/ at --zoom 1.9) with `motion-kit footage`,
+  cut the person out with `motion-kit matte footage` and `motion-kit matte punch`, write footage/words.json
+  with `motion-kit transcribe`, and list the words to colour in emph.json. Then change the words and objects.
+
+  Shots (film seconds) and beats
+   S1 0.00  talking  "Do startup, dono fail."         2 rolls in behind his head, STARTUPS slams (tick, impact)
+   S2 1.95  3D       "Shark Tank ne bhi reject..."    a seal drops on the grid, shockwave, REJECTED (whoosh, impact)
+   S3 3.72  talking  "Still I am here... saamne."     coins orbit him, front and behind; a chip ticks (whoosh, pop)
+   S4 7.60  punch    "Main hoon Suhelali,"            1.9x, MAIN HOON draws on, SUHELALI wipes in behind him (whoosh)
+   S5 9.10  3D       "...software developer engineer" blocks fall and stack, DEVELOPER, a coin weaves through (impacts)
+   S6 12.85 3D       "That was my day zero. This is my day one."  DAY 0 rolls to 1, the coin launches through rings,
+                     Follow is clicked (riser, impact, click, chime)
+-->
+<style>
+  @font-face { font-family: Inter; src: url(/mk-fonts/inter.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  @font-face { font-family: Anton; src: url(/mk-fonts/anton.woff2) format('woff2'); font-display: block; }
+  @font-face { font-family: Playfair; src: url(/mk-fonts/playfair-italic.woff2) format('woff2'); font-style: italic; font-weight: 600; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #000; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #0e0806; --a: #ff8a2a; }
+  #shot { position: absolute; inset: 0; transform-origin: 50% 42%; }
+  .L { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+  img.L { object-fit: cover; }
+  #plate, #punch { filter: contrast(1.1) saturate(0.92) brightness(0.9); }
+  #grade { background: linear-gradient(180deg, rgba(20,10,4,.25) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 55%, rgba(8,4,2,.78) 100%); }
+  #tint { background: #ff8a2a; mix-blend-mode: soft-light; opacity: .16; }
+  #glow { background: radial-gradient(38% 22% at 50% 40%, rgba(255,138,42,.34), rgba(255,138,42,0) 70%); mix-blend-mode: screen; }
+  #gl { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+  #top { z-index: 7; }
+  #vig { z-index: 8; background: radial-gradient(120% 80% at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); }
+  .abs { position: absolute; white-space: nowrap; }
+  .big { font-family: Anton, sans-serif; text-transform: uppercase; letter-spacing: 0.005em; line-height: .9; color: #fff; }
+  .big .mk-ch, .grad { background: linear-gradient(180deg, #ffffff 35%, #ffd2ad 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .acc, .big .acc .mk-ch { background: linear-gradient(180deg, #ffd0a0 0%, #ff8a2a 70%, #e0661a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .kick { font: italic 600 64px Playfair, serif; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.45); }
+  .kick b { color: var(--a); font-weight: 600; }
+  .odo { display: inline-block; height: .9em; overflow: hidden; vertical-align: top; padding: 0 .03em; }
+  .odo > span { display: block; }
+  .odo i { display: block; height: .9em; line-height: .9em; font-style: normal; }
+  .chip { padding: 20px 30px 20px 22px; border-radius: 26px; background: rgba(28,18,12,.42); border: 1px solid rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 20px 50px rgba(0,0,0,.35); backdrop-filter: blur(14px);
+          display: flex; align-items: center; gap: 20px; font: 700 48px Jakarta, sans-serif; color: #fff; }
+  .chip .ck { width: 52px; height: 52px; border-radius: 50%; background: var(--a); display: grid; place-items: center; }
+  .btn { padding: 26px 64px; border-radius: 999px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.35); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 0 60px rgba(255,138,42,.35); backdrop-filter: blur(16px); font: 800 50px Jakarta, sans-serif; color: #fff; }
+  .touch { left: 0; top: 0; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; background: rgba(255,255,255,.35); border: 3px solid #fff; }
+  #streak { left: -300px; top: 0; width: 1680px; height: 10px; background: linear-gradient(90deg, rgba(255,160,90,0), rgba(255,220,180,.95) 50%, rgba(255,160,90,0)); filter: blur(4px); mix-blend-mode: screen; }
+  #streak2 { left: -300px; top: 0; width: 1680px; height: 140px; background: radial-gradient(50% 50% at 50% 50%, rgba(255,138,42,.45), rgba(255,138,42,0)); mix-blend-mode: screen; }
+  .cap { left: 60px; right: 60px; top: 1430px; text-align: center; font: 800 66px Jakarta, sans-serif; letter-spacing: -0.015em; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 6px 18px rgba(0,0,0,.55); }
+  #grain { position: absolute; inset: 0; opacity: .05; mix-blend-mode: overlay; pointer-events: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage">
+  <div id="shot">
+    <img class="L" id="plate" alt=""><img class="L" id="punch" alt="">
+    <div class="L" id="tint"></div><div class="L" id="grade"></div><div class="L" id="glow"></div>
+    <div class="L" id="back"></div>
+    <canvas class="L" id="glBack" width="1080" height="1920"></canvas>
+    <canvas class="L" id="cut" width="1080" height="1920"></canvas>
+    <div class="L" id="mid"></div>
+    <canvas class="L" id="glFront" width="1080" height="1920"></canvas>
+    <canvas id="gl"></canvas>
+    <div class="L" id="top"></div>
+    <div class="L" id="vig"></div>
+  </div>
+  <div id="ov" class="L"></div><div id="grain"></div>
+</div>
+<script type="module">
+import { clamp, cue, defineScene, drift, ease, kf, lerp, pop, query, seg, slam, split, spring, springs, track,
+  loadFootage, loadWords, captionLines, caption, splitMasked, maskRise, rollDigits, strokeDraw, wipeGlow, sheenStyle, cutFx, zoomBlur } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+import { world } from '/mk/studio/world.js';
+
+const W = 1080, H = 1920, DUR = 16.2, ACC = '#ff8a2a';
+const CUT = [1.95, 3.72, 7.6, 9.1, 12.85];
+const shotAt = (t) => CUT.filter((c) => t >= c).length;      // 0..5
+await Promise.all(['400 300px Anton', 'italic 600 64px Playfair', '800 66px Jakarta', '700 40px Jakarta'].map((f) => document.fonts.load(f)));
+const [clip, punch, words, plan] = await Promise.all([loadFootage('footage/'), loadFootage('punch/'), loadWords('footage/words.json'), fetch('emph.json').then((r) => r.json())]);
+const emph = new Set(plan);
+const lines = captionLines(words, { maxChars: 18, maxWords: 4, gap: 0.3 });
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, fov: 30, look: 'dark', quality: query('quality', 'mid'), accent: ACC });
+const X = world(S, { accent: ACC });
+X.bloom({ strength: 0.7, radius: 0.55, threshold: 0.74 });
+const { scene, camera, THREE } = S;
+const $ = (id) => document.getElementById(id);
+const plateImg = $('plate'), punchImg = $('punch'), cutCv = $('cut'), glBack = $('glBack'), glFront = $('glFront'), gl = $('gl');
+const shotEl = $('shot');
+const BG = new THREE.Color('#120a06');
+
+// ---------- the 3D world ----------
+const floor = X.gridFloor({ y: -1.35, color: ACC }); scene.add(floor);
+const rays = X.shafts({ count: 3, color: ACC, seed: 11, spread: 3.8 }); scene.add(rays);
+const dust = X.particles({ count: 180, color: ACC, seed: 5 }); scene.add(dust);
+const env3d = [floor, rays, dust];
+// S2: the seal
+const seal = X.coin({ icon: 'cross', r: 0.62, thick: 0.16 }); scene.add(seal);
+const shock2 = X.shock({ r: 1.6 }); shock2.rotation.x = -Math.PI / 2; shock2.position.y = -1.33; scene.add(shock2);
+// S3: the orbit (two half rings so the front half can pass in front of him)
+const orbit = new THREE.Group(); scene.add(orbit);
+orbit.position.set(0, -0.32, 0); orbit.rotation.set(-1.36, 0, 0.12);
+const arcA = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.012, 8, 160, Math.PI), new THREE.MeshBasicMaterial({ color: new THREE.Color(ACC).multiplyScalar(1.8), toneMapped: false, transparent: true, opacity: 0.8 }));
+const arcB = arcA.clone(); arcB.rotation.z = Math.PI;
+orbit.add(arcA, arcB);
+const orbiters = ['rocket', 'code', 'play', 'star'].map((icon, i) => { const c = X.coin({ icon, r: 0.2, thick: 0.06 }); scene.add(c); c.userData.ph = (i / 4) * Math.PI * 2; return c; });
+// S5: blocks that fall and stack, and a coin that weaves through the word
+const blocks = [['code', '#ff8a2a'], ['bolt', '#3a2a22'], ['check', '#ff8a2a']].map(([icon, color], i) => { const b = X.block({ icon, color, w: 0.78, h: 0.62, d: 0.5 }); scene.add(b); return b; });
+const weaver = X.coin({ icon: 'code', r: 0.42, thick: 0.12 }); scene.add(weaver);
+const shock5 = X.shock({ r: 1.3 }); shock5.rotation.x = -Math.PI / 2; shock5.position.y = -1.33; scene.add(shock5);
+// S6: the launch through rings
+const hero = X.coin({ icon: 'arrowUp', r: 0.55, thick: 0.15 }); scene.add(hero);
+const rings = [0, 1, 2].map((i) => { const r = X.ring({ r: 0.95 - i * 0.12, tube: 0.02 }); r.rotation.x = Math.PI / 2 - 0.25; scene.add(r); return r; });
+const shock6 = X.shock({ r: 1.4 }); scene.add(shock6);
+const sets = { 1: [seal, shock2, ...env3d], 2: [orbit, ...orbiters], 4: [...blocks, weaver, shock5, ...env3d], 5: [hero, ...rings, shock6, ...env3d] };
+const all = [...new Set(Object.values(sets).flat())];
+
+// ---------- type ----------
+const el = (parent, html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); const e = d.firstElementChild; $(parent).appendChild(e); return e; };
+// S1: 2 rolls in, STARTUPS slams, behind his head
+const s1kick = el('back', '<div class="abs kick" style="left:0;right:0;top:372px;text-align:center">dono <b>fail.</b></div>');
+const s1big = el('back', `<div class="abs big" style="left:0;right:0;top:470px;text-align:center;font-size:228px"><span class="odo"><span id="o1">${[7, 8, 9, 0, 1, 2].map((d) => `<i class="acc">${d}</i>`).join('')}</span></span> <span id="su">STARTUPS</span></div>`);
+const suChars = splitMasked(s1big.querySelector('#su'));
+// S2
+const s2kick = el('top', '<div class="abs kick" style="left:0;right:0;top:262px;text-align:center"><b>Shark Tank</b> ne bhi</div>');
+const s2big = el('top', '<div class="abs big" style="left:0;right:0;top:380px;text-align:center;font-size:250px"><span id="rj">REJECTED</span></div>');
+const rjParts = split(s2big.querySelector('#rj'), { chars: true });
+rjParts.forEach((p) => p.classList.add('mk-ch'));
+// S3: a glass chip that ticks
+const chip = el('top', `<div class="abs chip" style="left:120px;top:1150px"><span class="ck"><svg width="30" height="30" viewBox="0 0 30 30"><path id="ckp" d="M6 15.5 L12.5 22 L24 9" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="30" stroke-dashoffset="30"/></svg></span><span id="ct">Still here</span></div>`);
+const ckp = chip.querySelector('#ckp'), ct = chip.querySelector('#ct');
+const s3kick = el('back', '<div class="abs kick" style="left:0;right:0;top:330px;text-align:center">phir se, <b>sabke saamne.</b></div>');
+// S4: MAIN HOON draws on, SUHELALI wipes in, both behind his shoulder
+const s4 = el('back', `<svg class="abs" style="left:0;top:0" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <text id="mh" x="70" y="760" font-family="Anton" font-size="230" fill="#fff" stroke="#fff" stroke-width="3" letter-spacing="2">MAIN HOON</text></svg>`);
+const mh = s4.querySelector('#mh');
+const s4b = el('back', '<div class="abs big" style="left:66px;top:780px;font-size:250px"><span id="sh" class="acc" style="display:inline-block">SUHELALI</span><div id="edge" class="abs" style="top:-10px;width:14px;height:250px;margin-left:-7px;background:linear-gradient(180deg,rgba(255,200,150,0),#ffe2c4,rgba(255,200,150,0));box-shadow:0 0 40px 14px rgba(255,138,42,.7);opacity:0"></div></div>');
+const sh = s4b.querySelector('#sh'), edge = s4b.querySelector('#edge');
+// S5: DEVELOPER with a coin weaving through it
+const s5kick = el('top', '<div class="abs kick" style="left:0;right:0;top:300px;text-align:center">in my <b>last video</b></div>');
+const s5big = el('mid', '<div class="abs big" style="left:0;right:0;top:400px;text-align:center;font-size:250px"><span id="dv">DEVELOPER</span></div>');
+const dvChars = splitMasked(s5big.querySelector('#dv'));
+const s5sheen = el('mid', '<div class="abs big" style="left:0;right:0;top:400px;text-align:center;font-size:250px;color:transparent;-webkit-background-clip:text;background-clip:text">DEVELOPER</div>');
+// S6: DAY 0 rolls to 1, Follow
+const s6big = el('top', `<div class="abs big" style="left:0;right:0;top:230px;text-align:center;font-size:330px"><span class="grad">DAY</span><span style="display:inline-block;width:.12em"></span><span class="odo"><span id="o6"><i class="acc">0</i><i class="acc">1</i></span></span></div>`);
+const s6kick = el('top', '<div class="abs kick" style="left:0;right:0;top:580px;text-align:center">this is my <b>day one.</b></div>');
+const btn = el('top', '<div class="abs btn" style="left:50%;top:1380px;transform:translateX(-50%)">Follow</div>');
+const touch = el('top', '<div class="abs touch"></div>');
+const streak = el('ov', '<div class="abs" id="streak2"></div>'), streakLine = el('ov', '<div class="abs" id="streak"></div>');
+const cap = el('ov', '<div class="abs cap"></div>');
+
+const show = (e, o) => { e.style.opacity = String(clamp(o)); };
+const win = (t, a, b, fi = 0.18, fo = 0.18) => clamp((t - a) / fi) * (1 - clamp((t - (b - fo)) / fo));
+const camZ = { 1: kf([[1.95, 6.8], [3.72, 5.9, ease.outCubic]]), 4: kf([[9.1, 6.4], [12.85, 6.0, ease.inOutSine]]), 5: kf([[12.85, 6.6], [16.2, 6.1, ease.outCubic]]) };
+// face punch-ins on the talking shots, easing out, then a slow creep
+const zoomT = track(1.0, [[0.0, 1.06, 1.2, 0.95], [0.25, 1.0, 1.0, 1.0], [3.72, 1.08, 1.6, 0.9], [4.05, 1.03, 0.8, 1.0]]);
+
+cue(0.25, 'tick', '2 rolls'); cue(0.6, 'impact', 'STARTUPS'); cue(1.95, 'whoosh', 'to 3D'); cue(2.5, 'impact', 'seal lands');
+cue(2.9, 'pop', 'REJECTED'); cue(3.72, 'whoosh', 'to the orbit'); cue(4.4, 'pop', 'chip'); cue(7.6, 'whoosh', 'punch-in');
+cue(8.3, 'swish', 'SUHELALI wipe'); cue(9.1, 'whoosh', 'to 3D'); cue(9.75, 'impact', 'block 1'); cue(10.15, 'impact', 'block 2'); cue(10.55, 'impact', 'block 3');
+cue(12.85, 'whoosh', 'to the close'); cue(14.5, 'riser', 'launch'); cue(14.55, 'impact', 'DAY 1'); cue(15.35, 'click', 'follow'); cue(15.5, 'chime', 'following');
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  samples: (t) => (CUT.some((c) => Math.abs(t - c) < 0.16) || (t > 2.7 && t < 3.1) || (t > 14.3 && t < 14.8) ? 4 : 1),
+  frame(t) {
+    const s = shotAt(t);
+    const jobs = [];
+    const talking = s === 0 || s === 2 || s === 3;
+    // hand-offs: zoom-blur out of one shot, into the next, with a light streak
+    const c = CUT.reduce((best, tc) => (Math.abs(t - tc) < Math.abs(t - best) ? tc : best), CUT[0]);
+    const fx = cutFx(t, c, { dur: 0.26 });
+    zoomBlur(shotEl, t < c ? fx.out : fx.in, { zoom: 0.16, blur: 22 });
+    const sk = fx.streak;
+    streakLine.style.top = streak.style.top = '860px';
+    show(streakLine, sk); show(streak, sk * 0.9);
+    streakLine.style.transform = `scaleX(${(0.4 + 0.8 * sk).toFixed(3)})`;
+
+    // the plate: the main take, or the 1.9x punch-in
+    const usePunch = s === 3;
+    plateImg.style.opacity = talking && !usePunch ? '1' : '0';
+    punchImg.style.opacity = usePunch ? '1' : '0';
+    const z = s === 0 || s === 2 ? zoomT(t) * (1 + 0.012 * (t - (s === 0 ? 0 : 3.72))) : 1 + 0.03 * seg(t, 7.6, 9.1);
+    const [dx, dy] = drift(t, 0.4);
+    const ptf = `translate(${(dx * 4).toFixed(1)}px, ${(dy * 4).toFixed(1)}px) scale(${z.toFixed(4)})`;
+    plateImg.style.transform = punchImg.style.transform = cutCv.style.transform = ptf;
+    if (talking) {
+      if (usePunch) jobs.push(punch.show(punchImg, t - 7.667), punch.cut(cutCv, t - 7.667));
+      else jobs.push(clip.show(plateImg, t), clip.cut(cutCv, t));
+    }
+    for (const id of ['tint', 'grade', 'glow', 'back', 'glBack', 'cut', 'mid', 'glFront']) $(id).style.opacity = talking ? '1' : (id === 'mid' && s === 4 ? '1' : '0');
+    if (s === 4) { $('glFront').style.opacity = '1'; }
+
+    // ---------- S1: 2 STARTUPS behind his head ----------
+    const a1 = 1 - clamp((t - 1.83) / 0.12);
+    show(s1big, a1); show(s1kick, win(t, 1.35, 1.95, 0.25, 0.12));
+    rollDigits([s1big.querySelector('#o1')], t, 0.0, { dur: 0.7, height: 0.9 });
+    maskRise(suChars, t, 0.12, { gap: 0.03, dur: 0.55 });
+    s1kick.style.transform = `translateY(${((1 - ease.outExpo(seg(t, 1.35, 1.8))) * 30).toFixed(1)}px) skewX(${((1 - ease.outExpo(seg(t, 1.35, 1.8))) * -10).toFixed(1)}deg)`;
+    s1kick.style.filter = `blur(${((1 - clamp((t - 1.35) / 0.3)) * 8).toFixed(1)}px)`;
+
+    // ---------- S2: the seal drops, REJECTED ----------
+    const a2 = s === 1 ? 1 : 0;
+    show(s2kick, a2 * clamp((t - 2.0) / 0.2)); show(s2big, a2);
+    s2kick.style.transform = `translateY(${((1 - ease.outExpo(seg(t, 2.1, 2.6))) * 26).toFixed(1)}px)`;
+    slam(rjParts, t, 2.82, { gap: 0.025 });
+    rjParts.forEach((p) => { p.style.backgroundImage = t >= 3.4 ? `${sheenStyle(t, 3.4)}, linear-gradient(180deg, #ffffff 35%, #ffd2ad 100%)` : ''; });
+
+    // ---------- S3: chip and kicker ----------
+    const a3 = s === 2 ? 1 : 0;
+    show(chip, a3 * clamp((t - 4.3) / 0.15));
+    pop(chip, t, 4.3);
+    if (s !== 2) chip.style.opacity = '0';
+    ckp.setAttribute('stroke-dashoffset', (30 * (1 - ease.outCubic(seg(t, 4.5, 4.8)))).toFixed(1));
+    ct.textContent = t < 5.2 ? 'Still here' : 'Day 1, live';
+    show(s3kick, a3 * win(t, 5.3, 7.6, 0.3, 0.2));
+    s3kick.style.transform = `translateY(${((1 - ease.outExpo(seg(t, 5.3, 5.8))) * 30).toFixed(1)}px)`;
+
+    // ---------- S4: MAIN HOON / SUHELALI behind his shoulder ----------
+    const a4 = s === 3 ? 1 : 0;
+    s4.style.opacity = s4b.style.opacity = String(a4);
+    strokeDraw(mh, t, 7.75, { dur: 0.6, len: 1800 });
+    wipeGlow(sh, edge, t, 8.25, { dur: 0.5 });
+    if (s !== 3) edge.style.opacity = '0';
+
+    // ---------- S5: DEVELOPER ----------
+    const a5 = s === 4 ? 1 : 0;
+    show(s5kick, a5 * clamp((t - 9.3) / 0.25)); show(s5big, a5); show(s5sheen, a5);
+    s5kick.style.transform = `translateY(${((1 - ease.outExpo(seg(t, 9.3, 9.8))) * 26).toFixed(1)}px)`;
+    maskRise(dvChars, t, 11.7, { gap: 0.035, dur: 0.6 });
+    s5sheen.style.backgroundImage = sheenStyle(t, 12.3, { dur: 0.7 });
+
+    // ---------- S6: DAY 0 -> 1, Follow ----------
+    const a6 = s === 5 ? 1 : 0;
+    show(s6big, a6 * clamp((t - 12.95) / 0.15));
+    s6big.style.transform = `scale(${lerp(1.3, 1, clamp(springs.heavy(t - 12.95), 0, 1.1)).toFixed(4)})`;
+    rollDigits([s6big.querySelector('#o6')], t, 14.45, { dur: 0.45, height: 0.9 });
+    show(s6kick, a6 * clamp((t - 14.6) / 0.3));
+    s6kick.style.transform = `translateY(${((1 - ease.outExpo(seg(t, 14.6, 15.1))) * 26).toFixed(1)}px) skewX(${((1 - ease.outExpo(seg(t, 14.6, 15.1))) * -10).toFixed(1)}deg)`;
+    pop(btn, t, 14.95, { base: 'translateX(-50%)' });
+    if (s !== 5) btn.style.opacity = '0';
+    const pressed = t >= 15.4;
+    btn.textContent = pressed ? 'Following ✓' : 'Follow';
+    btn.style.background = pressed ? 'rgba(255,138,42,.85)' : 'rgba(255,255,255,.12)';
+    if (t > 15.33 && t < 15.47) btn.style.transform = 'translateX(-50%) scale(0.93)';
+    const fk = ease.outCubic(seg(t, 14.9, 15.34));
+    touch.style.opacity = String(s === 5 ? clamp((t - 14.9) / 0.15) * (1 - clamp((t - 15.7) / 0.25)) : 0);
+    touch.style.transform = `translate(${lerp(820, 600, fk).toFixed(1)}px, ${(lerp(1700, 1440, fk) - Math.sin(fk * Math.PI) * 40).toFixed(1)}px) scale(${t > 15.33 && t < 15.47 ? 0.8 : 1})`;
+
+    // ---------- the 3D ----------
+    all.forEach((o) => { o.visible = false; });
+    (sets[s] || []).forEach((o) => { o.visible = true; });
+    floor.userData.set(t); rays.userData.set(t); dust.userData.set(t);
+    if (s === 1) {
+      camera.position.set(Math.sin(t * 0.5) * 0.4, 0.5, camZ[1](t)); camera.lookAt(0, -0.2, 0);
+      const drop = seg(t, 1.95, 2.5);
+      const land = t - 2.5;
+      const bounce = land > 0 ? Math.abs(Math.sin(land * 9)) * Math.exp(-land * 6) * 0.35 : 0;
+      seal.position.set(0, land > 0 ? -0.72 + bounce : lerp(1.5, -0.72, drop * drop), 0.3);
+      seal.rotation.set(-0.35 + (land > 0 ? 0 : (1 - drop) * 1.2), (land > 0 ? 0.25 * Math.exp(-land * 3) * Math.sin(land * 10) : (1 - drop) * 6) + t * 0.15, 0);
+      shock2.userData.set(seg(t, 2.5, 3.15));
+    } else if (s === 2) {
+      camera.position.set(0, 0, 6); camera.lookAt(0, 0, 0);
+      const open = springs.soft(t - 3.8);
+      orbit.scale.setScalar(clamp(open, 0, 1.08));
+      orbit.rotation.y = t * 0.15;
+      const tilt = orbit.matrixWorld;
+      orbit.updateMatrixWorld();
+      orbiters.forEach((o) => {
+        const a = o.userData.ph + (t - 3.72) * 0.9;
+        const p = new THREE.Vector3(Math.cos(a) * 1.3 * clamp(open, 0, 1.08), Math.sin(a) * 1.3 * clamp(open, 0, 1.08), 0).applyMatrix4(orbit.matrixWorld);
+        o.position.copy(p);
+        o.rotation.set(0.2, t * 1.2 + o.userData.ph, 0);
+        o.userData.front = p.z > orbit.position.z;
+        o.scale.setScalar(clamp(open, 0, 1));
+      });
+      void tilt;
+      const pa = new THREE.Vector3(0, 1.3, 0).applyMatrix4(orbit.matrixWorld);
+      arcA.userData.front = pa.z > orbit.position.z; arcB.userData.front = !arcA.userData.front;
+    } else if (s === 4) {
+      camera.position.set(lerp(-0.6, 0.6, seg(t, 9.1, 12.85)), 0.9, camZ[4](t)); camera.lookAt(0, 0.45, 0);
+      blocks.forEach((b, i) => {
+        const t0 = 9.45 + i * 0.4;
+        const drop = seg(t, t0, t0 + 0.3);
+        const land = t - (t0 + 0.3);
+        const restY = -1.05 + i * 0.64;
+        const bounce = land > 0 ? Math.abs(Math.sin(land * 10)) * Math.exp(-land * 7) * 0.18 : 0;
+        b.position.set((i - 1) * 0.06, land > 0 ? restY + bounce : lerp(restY + 3.6, restY, drop * drop), 0);
+        b.rotation.set(0.12, (i - 1) * 0.18 + (land > 0 ? 0 : (1 - drop) * 2.5), land > 0 ? 0.04 * Math.sin(land * 12) * Math.exp(-land * 5) : 0);
+        b.visible = t > t0 - 0.02;
+      });
+      shock5.userData.set(seg(t, 9.75, 10.4));
+      // the coin weaves: behind the word, then in front of it
+      const w = seg(t, 11.4, 12.85);
+      const a = lerp(-1.2, 2.2, ease.inOutSine(w));
+      weaver.position.set(Math.sin(a * 1.6) * 1.9, 1.32 + Math.cos(a) * 0.08, Math.cos(a * 1.6) * 0.9);
+      weaver.rotation.set(0.2, t * 2.2, 0);
+      weaver.visible = t > 11.35;
+      weaver.userData.front = weaver.position.z > 0.15;
+    } else if (s === 5) {
+      camera.position.set(0, lerp(0.1, 0.5, seg(t, 12.85, 16.2)), camZ[5](t)); camera.lookAt(0, lerp(-0.35, 0.05, ease.inOutSine(seg(t, 13.8, 15.2))), 0);
+      const go = seg(t, 13.9, 14.55);
+      hero.position.set(0, lerp(-1.3, 1.5, ease.inOutCubic(go)) + (t > 14.55 ? Math.sin((t - 14.55) * 2) * 0.05 : 0) - (t > 14.55 ? lerp(0, 1.25, ease.outCubic(seg(t, 14.55, 15.0))) : 0), 0.2);
+      hero.rotation.set(0.15, t * 1.4 + go * 9, 0);
+      rings.forEach((r, i) => {
+        const k = springs.ui(t - 13.0 - i * 0.12);
+        r.scale.setScalar(clamp(k, 0, 1.2));
+        r.position.set(0, -1.05 + i * 0.55, 0);
+        const hit = seg(t, 14.0 + i * 0.12, 14.4 + i * 0.12);
+        r.material.color.setScalar(1).multiply(new THREE.Color(ACC)).multiplyScalar(1.6 + 1.4 * Math.sin(Math.PI * hit));
+      });
+      shock6.userData.set(seg(t, 14.55, 15.2)); shock6.position.set(0, 0.5, 0);
+    }
+    if (talking) {
+      scene.background = null;
+      gl.style.opacity = '0';
+      if (s === 2) X.renderSplit(glBack, glFront, (o) => o.userData.front, [arcA, arcB, ...orbiters]);
+      else { glBack.getContext('2d').clearRect(0, 0, W, H); glFront.getContext('2d').clearRect(0, 0, W, H); }
+    } else {
+      scene.background = BG;
+      gl.style.opacity = '1';
+      if (s === 4) {
+        // the weaving coin: behind the word it is part of the bloomed render, in front it is drawn above the word
+        const front = weaver.userData.front && weaver.visible;
+        weaver.visible = weaver.visible && !front;
+        X.render({ bloom: true });
+        glFront.getContext('2d').clearRect(0, 0, W, H);
+        if (front) {
+          const keep = all.filter((o) => o.visible); keep.forEach((o) => { o.visible = false; }); weaver.visible = true;
+          scene.background = null; S.renderer.render(scene, camera);
+          glFront.getContext('2d').drawImage(S.renderer.domElement, 0, 0, W, H);
+          scene.background = BG; weaver.visible = false; keep.forEach((o) => { o.visible = true; });
+          X.render({ bloom: true });
+        }
+      } else X.render({ bloom: true });
+    }
+    // DEVELOPER sits above the bloomed 3D and below the front coin
+    $('mid').style.zIndex = s === 4 ? '5' : ''; gl.style.zIndex = s === 4 ? '4' : ''; glFront.style.zIndex = s === 4 ? '6' : '';
+
+    caption(cap, lines, t, { highlight: ACC, emphasis: emph });
+    S.grain(t);
+    return Promise.all(jobs);
+  },
+});
+</script>
+</body>
+</html>

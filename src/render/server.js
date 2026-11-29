@@ -28,6 +28,14 @@ function fontMounts() {
       if (file) out.push([`/mk-fonts/${name}.woff2`, path.join(dir, file)]);
     } catch { /* not installed */ }
   }
+  // a tall condensed display face and an elegant serif italic, for big words and kicker lines
+  for (const [name, pkg, re] of [['anton', '@fontsource/anton', /^anton-latin-400-normal\.woff2$/], ['playfair-italic', '@fontsource/playfair-display', /^playfair-display-latin-600-italic\.woff2$/]]) {
+    try {
+      const root = pkgDir(pkg);
+      const file = root && fs.readdirSync(path.join(root, 'files')).find((f) => re.test(f));
+      if (file) out.push([`/mk-fonts/${name}.woff2`, path.join(root, 'files', file)]);
+    } catch { /* not installed */ }
+  }
   return out;
 }
 

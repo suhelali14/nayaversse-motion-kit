@@ -17,6 +17,7 @@ import { startPreview } from '../src/preview/preview.js';
 import { runMcp } from '../src/mcp/server.js';
 import { prepareFootage } from '../src/footage/prepare.js';
 import { transcribe } from '../src/audio/transcribe.js';
+import { matte } from '../src/footage/matte.js';
 import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,9 @@ Your own footage
                                       exactly: rotation, iPhone HDR to normal colour, crop, grade, kept stretches
   transcribe <audio|video> [--out words.json] [--model small|large-v3-turbo] [--lang en|hi] [--prompt "..."]
                                       word times for captions (needs Python + pip install faster-whisper)
+  matte <footage dir> [--prior auto|none|prior.json] [--box x0,y0,x1,y1]
+                                      the person cut out of every frame, no ML model (Python + pip install opencv-python),
+                                      for words and 3D behind them: loadFootage().cut(canvas, t) in the page
 
 Make and render
   doctor [--bench]                    this machine, its tier, and how long renders take here
@@ -157,6 +161,10 @@ try {
       grade: args.grade || 'warm', clean: Boolean(args.clean), log: (s) => console.log(s),
     });
     console.log(`${path.resolve(args.out)}  ${m.frames} frames (${m.duration} s at ${m.fps} fps, ${m.width}x${m.height})${m.hdr ? ', HDR tone-mapped' : ''}${m.audio ? ', sound in audio.wav' : ''}`);
+  } else if (cmd === 'matte') {
+    if (!args._[0]) throw new Error('matte needs prepared footage: motion-kit matte film/footage');
+    const r = await matte(args._[0], { prior: args.prior || 'auto', box: typeof args.box === 'string' ? args.box.split(',').map(Number) : null, log: (s) => process.stdout.write(`\r${s}   `) });
+    console.log(`\n${path.resolve(args._[0], 'matte')}  ${r.frames} frames. Check the edges at full size: npx @nayaverse/motion-kit stills ... over a busy frame.`);
   } else if (cmd === 'transcribe') {
     if (!args._[0]) throw new Error('transcribe needs a file: motion-kit transcribe film/footage/audio.wav');
     const r = await transcribe(args._[0], { out: args.out || null, model: args.model || 'small', lang: args.lang || null, prompt: typeof args.prompt === 'string' ? args.prompt : null });

@@ -130,6 +130,30 @@ When they give you a raw clip, start from the `talking-reel` template (`node_mod
 4. Design over it: title, name card, punch-ins on key words, graphics that show what is being said, the person's own B-roll (prepare it the same way into another folder). Keep text off the face and out of the top 14% and bottom 20%.
 5. Sound: the clip's own sound is the voice: `npx @nayaverse/motion-kit sound out/film.mp4 --voice film/footage/audio.wav --music synth`.
 
+## High-budget reels (when they ask for "premium", "studio", "high-budget", or text behind them)
+
+The bar is a studio motion team, not a template. The kit's example `node_modules/@nayaverse/motion-kit/examples/studio-reel/index.html` (Day 1 of a founder's series) shows every piece below working together; read it first.
+
+**Structure.** About six shots of 2.4-4 s, alternating the speaker and full 3D, one hero idea per shot:
+1. Hook (speaker): a giant number or word BEHIND their head (the head overlaps the bottom of the letters), rolled in like an odometer or slammed, with a small serif-italic kicker above it.
+2. Full 3D: the topic's hero object on a glowing grid floor under light shafts, the big title above, a physical moment (a drop with a bounce and a shockwave).
+3. Speaker: objects orbiting them on a tilted ring, passing in front and behind (depth split), and a glass chip that pops in and ticks.
+4. Punch-in: the speaker cropped hard (prepare a second footage folder with `--zoom 1.9`), two lines of text on the free side, one drawn on as an outline, one wiped in with a glowing edge, both tucked behind the shoulder.
+5. Full 3D: things falling and stacking with weight, a big word with an object weaving through it (behind, then in front).
+6. Full 3D close: the hero object launching up through rings, a title slam, a glass button a cursor clicks.
+Choose objects that mean the topic (failure: a seal with a cross; code: blocks with brackets; growth: a coin with an arrow). Vary the camera, the objects and which shots go 3D from film to film.
+
+**Layers, back to front:** graded footage, a soft backlight glow, words behind the person, 3D behind (`glBack`), the person (`clip.cut(canvas, t)`), words in front, 3D in front (`glFront`), UI and captions. `world(S).renderSplit(glBack, glFront, (o) => o.userData.front, objects)` draws each object into the right layer; set `userData.front` from its depth every frame.
+
+**Pieces:**
+- Footage: `footage` (a second folder for the punch-in), then `matte` on each (about a second a frame; check the edges at full size over a busy frame).
+- 3D (`/mk/studio/world.js`): `coin({ icon })`, `block({ icon, color })`, `ring()`, `shock()`, `gridFloor()`, `shafts()`, `particles()`, `bloom()` (opaque shots only), `render({ bloom })`, `renderSplit()`. Icons: arrowUp, check, cross, code, play, star, rocket, bolt, or a short string.
+- Type: Anton (`/mk-fonts/anton.woff2`) for big words with a white-to-tint gradient on every letter (`.big .mk-ch { background: linear-gradient(...); background-clip: text; color: transparent }`), Playfair italic (`/mk-fonts/playfair-italic.woff2`) for kickers with the key word in the accent colour, a bold sans for one-line captions with the topic words in the accent (`caption(el, lines, t, { emphasis })`).
+- Motion (`/mk/core/index.js`): `splitMasked` + `maskRise` (letters out of the baseline), `slam`, `rollDigits`, `strokeDraw`, `wipeGlow`, `sheenStyle`, and between shots `cutFx` + `zoomBlur` with a light streak.
+- Palette: near-black tinted toward ONE accent; grade the footage toward it (a soft-light tint layer, a darker floor, a backlight glow).
+
+**Checks:** run `check` (it catches collisions and stale states), then look at every shot at its start, mid-motion and settled: no text clipped, no caption over the face, no object over the key word, no empty first frame, no rectangular halos, no dark fringe where hair crosses text.
+
 ## 7. Deliver
 
 The final MP4 (with sound), the page (they can scrub it in the preview), and a short note: what happens when, what is a placeholder (the music bed made in code is), and what to change for a second version.
@@ -231,6 +255,7 @@ All as `npx @nayaverse/motion-kit <command>`:
 create <folder> [--template name]   a new film folder (not inside an existing one)
 footage <clip> --out film/footage [--keep a-b,c-d] [--zoom 1.2 --focus 0.5,0.4]   the person's own clip, ready for the page
 transcribe <audio|video> --out words.json [--lang en|hi]   word times for captions (Python + faster-whisper)
+matte <footage dir>                 the person cut out of every frame, for words and 3D behind them (Python + opencv-python)
 templates                           the templates, with what each shows
 preview <page.html>                 a live preview with a timeline; reloads on save
 check <page.html> [--json]          problems, in plain words, with the fix for each
