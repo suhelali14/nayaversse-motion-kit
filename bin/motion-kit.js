@@ -8,15 +8,20 @@ import { doctor, estimate } from '../src/doctor/doctor.js';
 import { PRESETS, renderSheet, renderStills, renderVideo } from '../src/render/render.js';
 import { verify } from '../src/qc/verify.js';
 import { availableEngines, engines, speak } from '../src/audio/tts.js';
-import { measure, mixSoundtrack, muxSound, normalize, sfxKinds, synthMusic, synthSfx } from '../src/audio/mix.js';
-import { ffmpegPath, filmLength, must } from '../src/render/ffmpeg.js';
+import { measure, normalize, sfxKinds, synthSfx } from '../src/audio/mix.js';
+import { addSound } from '../src/audio/soundtrack.js';
+import { ffmpegPath } from '../src/render/ffmpeg.js';
+import { createFilm, TEMPLATES } from '../src/cli/create.js';
+import { checkPage, formatCheck } from '../src/qc/check.js';
+import { startPreview } from '../src/preview/preview.js';
+import { runMcp } from '../src/mcp/server.js';
 import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const [cmd, ...rest] = process.argv.slice(2);
 const args = { _: [] };
 // flags that never take a value, so `render --fresh film.html` keeps film.html as the page
-const FLAGS = new Set(['fresh', 'hw', 'keep-parts', 'no-verify', 'bench', 'json', 'help']);
+const FLAGS = new Set(['fresh', 'hw', 'keep-parts', 'no-verify', 'bench', 'json', 'help', 'open', 'no-install']);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--') && FLAGS.has(a.slice(2))) { args[a.slice(2)] = true; continue; }
@@ -31,6 +36,13 @@ const json = (o) => console.log(JSON.stringify(o, null, 2));
 
 const HELP = `motion-kit <command>
 
+Start here
+  create <folder> [--template name]   a new film folder that any AI assistant can work in (templates: motion-kit templates)
+  preview <page.html> [--open]        the film in your browser with a timeline; reloads when you save
+  check <page.html> [--json]          mistakes in plain words, with the fix for each
+  mcp                                 run as an MCP server, for chat apps (Claude Desktop and others)
+
+Make and render
   doctor [--bench]                    this machine, its tier, and how long renders take here
   render <page.html> [--out film.mp4] [--preset draft|standard|master] [--gl software|gpu] [--hw]
          [--workers N] [--from s --to s (a separate clip: give it its own --out)] [--audio track.wav]
@@ -50,9 +62,6 @@ const HELP = `motion-kit <command>
                                       effects on the film's cues (made in code), under the voice and music,
                                       normalised, put on the film; also writes the mix and an effects-only stem
 `;
-
-/** Default levels for code-made effects, set by ear against a voice (dB). */
-const CUE_GAIN = { whoosh: -9, swish: -12, click: -11, tick: -15, pop: -11, impact: -7, riser: -11, chime: -9, typing: -16 };
 
 const queryOf = (s) => Object.fromEntries((typeof s === 'string' ? s.split(',') : []).filter(Boolean).map((kv) => kv.split('=')));
 
@@ -113,26 +122,38 @@ try {
   } else if (cmd === 'sfx') {
     console.log(await synthSfx(args._[0], args.out || `${args._[0]}.wav`, { duration: args.duration ? +args.duration : undefined }));
   } else if (cmd === 'sound') {
-    const film = path.resolve(args._[0]);
-    const base = film.replace(/\.mp4$/i, '');
-    const cuesFile = args.cues || `${base}.cues.json`;
-    const cues = fs.existsSync(cuesFile) ? JSON.parse(fs.readFileSync(cuesFile, 'utf8')) : [];
-    const { seconds: duration } = await filmLength(film); // the picture's length, not the container's
-    const mix = `${base}.mix.wav`;
-    // --music synth: a music bed made in code (--mood warm|dark, --bpm 100)
-    let music = args.music;
-    if (music === 'synth') music = await synthMusic(`${base}.music.wav`, { duration, bpm: +(args.bpm || 100), mood: args.mood || 'warm' });
-    const voice = args['voice-lines'] ? JSON.parse(fs.readFileSync(args['voice-lines'], 'utf8')).map((l) => ({ file: path.resolve(path.dirname(path.resolve(args['voice-lines'])), l.file), t: +l.t })) : args.voice;
-    await mixSoundtrack({
-      voice, music, musicGain: voice ? -14 : -4, duration, out: mix, stemOut: `${base}.effects-only.wav`,
-      cues: cues.filter((c) => sfxKinds.includes(c.kind)).map((c) => ({ t: c.t, kind: c.kind, gain: (CUE_GAIN[c.kind] ?? -12) + (c.gain || 0) })),
+    const r = await addSound({
+      film: args._[0], cues: args.cues || null, voice: args.voice || null, voiceLines: args['voice-lines'] || null,
+      music: args.music || null, mood: args.mood || 'warm', bpm: +(args.bpm || 100), lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5), out: args.out || null,
     });
-    const norm = `${base}.mix-norm.wav`;
-    const m = await normalize(mix, norm, { lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5) });
-    const out = path.resolve(args.out || `${base}-sound.mp4`);
-    await muxSound(film, norm, out);
-    fs.renameSync(norm, mix);
-    console.log(`${out}  ${cues.length} cues, ${m.lufs} LUFS, true peak ${m.truePeak} dBTP (mix: ${path.basename(mix)}, effects only: ${path.basename(base)}.effects-only.wav)`);
+    console.log(`${r.out}  ${r.cues} cues, ${r.lufs} LUFS, true peak ${r.truePeak} dBTP (mix: ${path.basename(r.mix)}, effects only: ${path.basename(r.stem)})`);
+  } else if (cmd === 'create') {
+    const dir = args._[0];
+    if (!dir) throw new Error(`create needs a folder name: motion-kit create my-film [--template ${Object.keys(TEMPLATES).join('|')}]`);
+    const r = createFilm(dir, { template: args.template || 'starter', install: !args['no-install'], from: args.from || null, log: (s) => console.log(s) });
+    console.log(`\nCreated ${r.dir} from the ${r.template} template.\n`);
+    console.log('Next:');
+    console.log(`  1. Open the folder in your AI assistant (Claude Code, Codex, Cursor, Copilot, Gemini CLI, ...).`);
+    console.log('     It reads AGENTS.md there and knows how to make the film. Tell it what you want.');
+    console.log(`  2. Or watch the template now:  cd "${path.relative(process.cwd(), r.dir) || '.'}"  then  npm run preview`);
+  } else if (cmd === 'templates') {
+    for (const [k, v] of Object.entries(TEMPLATES)) console.log(`${k.padEnd(15)} ${v}`);
+  } else if (cmd === 'check') {
+    const page = args._[0];
+    if (!page) throw new Error('check needs a page: motion-kit check film/index.html');
+    const r = await checkPage(page, { gl: args.gl || 'software', query: queryOf(args.query) });
+    if (args.json) json(r); else console.log(formatCheck(r));
+    if (!r.ok) process.exitCode = 1;
+  } else if (cmd === 'preview') {
+    const page = args._[0];
+    if (!page) throw new Error('preview needs a page: motion-kit preview film/index.html');
+    const p = await startPreview(page, { port: +(args.port || 4173), open: Boolean(args.open), log: (s) => console.log(s) });
+    console.log(`Preview: ${p.url}`);
+    console.log('It reloads when you save the page. Press Ctrl+C to stop.');
+    await new Promise(() => {});
+  } else if (cmd === 'mcp') {
+    runMcp();
+    await new Promise(() => {});
   } else if (cmd === 'ffmpeg') {
     const r = spawnSync(ffmpegPath(), process.argv.slice(3), { stdio: 'inherit' });
     process.exitCode = r.status ?? 1;

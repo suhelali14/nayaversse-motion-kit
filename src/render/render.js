@@ -191,6 +191,8 @@ export async function renderVideo(opts) {
       if (opts.progress === false) return;
       const el = (Date.now() - tStart) / 1000;
       const eta = fresh ? (el / fresh) * (total - done) : 0;
+      // progress: a function receives { done, total, seconds, eta } instead of the terminal line
+      if (typeof opts.progress === 'function') return opts.progress({ done, total, seconds: el, eta });
       process.stdout.write(`\r${done}/${total} frames  ${el.toFixed(0)} s${fresh ? `  about ${(eta / 60).toFixed(1)} min left` : ''}    `);
     };
 
@@ -297,7 +299,7 @@ export async function renderVideo(opts) {
           done -= c.written; fresh -= c.written; c.written = 0;
           if (aborted) break;
           c.tries++;
-          process.stdout.write('\n');
+          if (opts.progress === undefined || opts.progress === true) process.stdout.write('\n');
           log(`chunk ${c.a}-${c.b}: ${e.message}; ${c.tries < 4 ? `again in a fresh page (try ${c.tries + 1} of 4)` : 'giving up'}`);
           const p = page; page = null;
           await p?.close().catch(() => {});
@@ -314,7 +316,7 @@ export async function renderVideo(opts) {
       await page?.close().catch(() => {});
     };
     await Promise.allSettled(Array.from({ length: Math.min(workers, Math.max(1, queue.length)) }, worker));
-    process.stdout.write('\n');
+    if (opts.progress === undefined || opts.progress === true) process.stdout.write('\n');
     await refPage?.close().catch(() => {});
     if (aborted) throw aborted;
 

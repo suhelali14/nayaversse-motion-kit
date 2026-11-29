@@ -1,0 +1,295 @@
+// motion-kit as an MCP server: chat apps (Claude Desktop, and any other app that speaks the Model
+// Context Protocol) can make films with it, with no terminal and no code from the person.
+//
+// Films live in one folder (MOTION_KIT_HOME, default ~/motion-kit-films), one sub-folder per film.
+// The assistant writes the film page with write_file, looks at its frames with stills (returned as
+// images it can see), checks it, previews it, renders it, and adds voice and sound.
+//
+// The protocol is JSON-RPC 2.0, one message per line on stdin/stdout. Nothing else may be written
+// to stdout, so everything the library prints is sent to stderr.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { spawn } from 'node:child_process';
+import { createFilm, guideText, KIT_VERSION, TEMPLATES, templateName } from '../cli/create.js';
+import { checkPage, formatCheck } from '../qc/check.js';
+import { renderStills, renderVideo } from '../render/render.js';
+import { startPreview, openInBrowser } from '../preview/preview.js';
+import { speak } from '../audio/tts.js';
+import { addSound } from '../audio/soundtrack.js';
+import { verify } from '../qc/verify.js';
+
+const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
+const TEXT_EXT = /\.(html?|js|mjs|css|json|md|txt|svg|vtt|srt)$/i;
+const IMPORT_EXT = /\.(png|jpe?g|webp|gif|svg|woff2?|ttf|otf|wav|mp3|m4a|mp4|mov|webm|glb|gltf|hdr)$/i;
+
+export const HOME = () => path.resolve(process.env.MOTION_KIT_HOME || path.join(os.homedir(), 'motion-kit-films'));
+
+function filmDir(name) {
+  if (typeof name !== 'string' || !/^[A-Za-z0-9][\w.-]{0,63}$/.test(name) || name.includes('..')) {
+    throw new Error('A film name is letters, numbers, dots, dashes and underscores (up to 64), for example "bakery-launch".');
+  }
+  return path.join(HOME(), name);
+}
+function existingFilm(name) {
+  const d = filmDir(name);
+  if (!fs.existsSync(d)) throw new Error(`There is no film called "${name}". Make it with new_film, or see list_films.`);
+  return d;
+}
+/** A path inside a film folder, whatever the request says. */
+function inside(dir, rel = '') {
+  if (typeof rel !== 'string' || path.isAbsolute(rel)) throw new Error('Give a path inside the film folder, like "film/index.html".');
+  const p = path.resolve(dir, rel);
+  if (p !== dir && !p.startsWith(dir + path.sep)) throw new Error('That path is outside the film folder.');
+  return p;
+}
+const pageOf = (dir, page) => inside(dir, page || 'film/index.html');
+const text = (s) => ({ content: [{ type: 'text', text: s }] });
+
+const jobs = new Map();
+const previews = new Map();
+
+const TOOLS = [
+  {
+    name: 'guide',
+    description: 'Read this first. How to make a film with motion-kit: the steps (brief, key frames, animate, check, render, voice and sound), the page format, the animation helpers and the 3D studio, and the quality checks. Follow it.',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => text(guideText().replace(/npx motion-kit (create|preview|check|stills|sheet|render|say|sound|verify)\b/g, (m, c) => `${m} (tool: ${{ create: 'new_film', preview: 'preview', check: 'check', stills: 'stills', sheet: 'stills', render: 'render', say: 'voice', sound: 'sound', verify: 'render' }[c]})`)),
+  },
+  {
+    name: 'new_film',
+    description: `Create a new film folder from a template, ready to edit. Templates: ${Object.entries(TEMPLATES).map(([k, v]) => `${k} (${v})`).join('; ')}. The film page is film/index.html.`,
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Folder name, e.g. "bakery-launch"' }, template: { type: 'string', enum: Object.keys(TEMPLATES), default: 'starter' } }, required: ['name'] },
+    run: ({ name, template = 'starter' }) => {
+      const r = createFilm(filmDir(name), { template: templateName(template), install: false });
+      return text(`Created "${name}" from the ${r.template} template at ${r.dir}.\nThe film page is film/index.html: read it with read_file, then rewrite it for this film with write_file. Templates show the API, not a design: give each film its own layout, copy and colours.`);
+    },
+  },
+  {
+    name: 'list_films',
+    description: 'List the films in the films folder.',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => {
+      const home = HOME();
+      const names = fs.existsSync(home) ? fs.readdirSync(home).filter((n) => fs.existsSync(path.join(home, n, 'film'))) : [];
+      return text(names.length ? `Films in ${home}:\n${names.map((n) => `- ${n}`).join('\n')}` : `No films yet in ${home}. Make one with new_film.`);
+    },
+  },
+  {
+    name: 'read_file',
+    description: 'Read a text file in a film folder (the page, a script, lines.json). Paths are relative to the film folder, e.g. "film/index.html".',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, path: { type: 'string', default: 'film/index.html' } }, required: ['film'] },
+    run: ({ film, path: rel = 'film/index.html' }) => {
+      const f = inside(existingFilm(film), rel);
+      if (!TEXT_EXT.test(f)) throw new Error('read_file reads text files (.html, .js, .css, .json, .md, .svg).');
+      if (!fs.existsSync(f)) throw new Error(`There is no ${rel} in "${film}".`);
+      return text(fs.readFileSync(f, 'utf8'));
+    },
+  },
+  {
+    name: 'write_file',
+    description: 'Write a text file in a film folder (creates folders as needed). Use it to write the film page, film/index.html, after reading the guide. The preview reloads when it changes.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, path: { type: 'string', default: 'film/index.html' }, content: { type: 'string' } }, required: ['film', 'content'] },
+    run: ({ film, path: rel = 'film/index.html', content }) => {
+      const f = inside(existingFilm(film), rel);
+      if (!TEXT_EXT.test(f)) throw new Error('write_file writes text files (.html, .js, .css, .json, .md, .svg).');
+      if (typeof content !== 'string' || content.length > 3_000_000) throw new Error('The content must be text, under 3 MB.');
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, content);
+      return text(`Wrote ${rel} (${content.length} characters). Run check next.`);
+    },
+  },
+  {
+    name: 'import_file',
+    description: 'Copy a file the person gives you (a logo, a font, a photo, a music track) from their computer into the film folder, so the page can use it. Images, fonts, audio, video and 3D models only.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, source: { type: 'string', description: 'Full path on this computer' }, path: { type: 'string', description: 'Where in the film folder, e.g. "film/logo.png"' } }, required: ['film', 'source', 'path'] },
+    run: ({ film, source, path: rel }) => {
+      const dir = existingFilm(film);
+      const from = path.resolve(String(source));
+      const to = inside(dir, rel);
+      if (!IMPORT_EXT.test(from) || !IMPORT_EXT.test(to)) throw new Error('import_file copies images, fonts, audio, video and 3D models only.');
+      if (!fs.existsSync(from) || !fs.statSync(from).isFile()) throw new Error(`There is no file at ${from}.`);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(from, to);
+      return text(`Copied to ${rel}. In the page, refer to it relative to the page (for film/logo.png: "logo.png").`);
+    },
+  },
+  {
+    name: 'check',
+    description: 'Check the film page for mistakes: script errors, missing files, randomness or timers, CSS transitions, moments that depend on the previous frame, text off the frame or overlapping, fonts not loaded, wrong sound cues. Each problem comes with its fix. Run after every change.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, page: { type: 'string', default: 'film/index.html' } }, required: ['film'] },
+    run: async ({ film, page }) => text(formatCheck(await checkPage(pageOf(existingFilm(film), page)))),
+  },
+  {
+    name: 'stills',
+    description: 'Render frames of the film at given times and return them as images you can look at. Look at every frame before showing the person: clipped or overlapping text, objects too big or small, empty frames.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, times: { type: 'array', items: { type: 'number' }, description: 'Seconds, up to 8' }, page: { type: 'string' } }, required: ['film', 'times'] },
+    run: async ({ film, times, page }) => {
+      const dir = existingFilm(film);
+      const ts = (Array.isArray(times) ? times : [times]).map(Number).filter((t) => Number.isFinite(t) && t >= 0).slice(0, 8);
+      if (!ts.length) throw new Error('Give one or more times in seconds, e.g. [1, 3.5, 6].');
+      const files = await renderStills({ page: pageOf(dir, page), times: ts, outDir: path.join(dir, 'frames'), preset: 'draft' });
+      return { content: [{ type: 'text', text: `Frames at ${ts.join(', ')} s (half size), saved in ${path.join(dir, 'frames')}.` }, ...files.map((f) => ({ type: 'image', data: fs.readFileSync(f).toString('base64'), mimeType: 'image/jpeg' }))] };
+    },
+  },
+  {
+    name: 'preview',
+    description: 'Open the live preview in the person\'s browser: the film with a timeline (play, scrub, frame by frame). It reloads whenever the page changes. Give the person the link.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, page: { type: 'string' }, open: { type: 'boolean', default: true } }, required: ['film'] },
+    run: async ({ film, page, open = true }) => {
+      const p = pageOf(existingFilm(film), page);
+      let pv = previews.get(p);
+      if (!pv) { pv = await startPreview(p, { port: 0 }); previews.set(p, pv); }
+      if (open) openInBrowser(pv.url);
+      return text(`Preview: ${pv.url}${open ? ' (opened in the browser)' : ''}`);
+    },
+  },
+  {
+    name: 'render',
+    description: 'Render the film to an MP4 in the background; returns a job id to follow with job_status. preset: draft (half size, quick review copy), standard (1080p, the usual final), master (4K, slow). from/to render only a stretch (to check motion blur). Tell the person roughly how long it takes first.',
+    inputSchema: {
+      type: 'object',
+      properties: { film: { type: 'string' }, preset: { type: 'string', enum: ['draft', 'standard', 'master'], default: 'draft' }, from: { type: 'number' }, to: { type: 'number' }, out: { type: 'string', description: 'Default out/draft.mp4, out/film.mp4 or out/film-4k.mp4' }, page: { type: 'string' } },
+      required: ['film'],
+    },
+    run: ({ film, preset = 'draft', from, to, out, page }) => {
+      const dir = existingFilm(film);
+      const clip = from != null || to != null;
+      const file = inside(dir, out || `out/${clip ? 'clip' : { draft: 'draft', standard: 'film', master: 'film-4k' }[preset] || 'film'}.mp4`);
+      const id = `r${jobs.size + 1}`;
+      const job = { id, kind: 'render', state: 'running', film, file, progress: null, log: [], result: null, error: null, started: Date.now() };
+      jobs.set(id, job);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      renderVideo({ page: pageOf(dir, page), out: file, preset, from, to, workers: 'auto', log: (s) => job.log.push(s), progress: (p) => { job.progress = p; } })
+        .then((r) => { job.state = 'done'; job.result = r; })
+        .catch((e) => { job.state = 'failed'; job.error = e.message; });
+      return text(`Render ${id} started: ${preset}${clip ? ` from ${from ?? 0} s to ${to ?? 'the end'}` : ''}, into ${path.relative(dir, file)}. Follow it with job_status.`);
+    },
+  },
+  {
+    name: 'job_status',
+    description: 'How a render is going: progress, time left, and the result (the file and its check) when done.',
+    inputSchema: { type: 'object', properties: { job: { type: 'string' } }, required: ['job'] },
+    run: ({ job: id }) => {
+      const j = jobs.get(id);
+      if (!j) throw new Error(`There is no job ${id}.`);
+      if (j.state === 'running') {
+        const p = j.progress;
+        return text(p ? `Rendering: ${p.done} of ${p.total} frames${p.eta ? `, about ${Math.max(1, Math.round(p.eta / 60))} min left` : ''}.` : 'Starting the render...');
+      }
+      if (j.state === 'failed') return { content: [{ type: 'text', text: `The render failed: ${j.error}\n${j.log.slice(-5).join('\n')}` }], isError: true };
+      const r = j.result;
+      const problems = r.check?.problems?.length ? `Problems: ${r.check.problems.join('; ')}` : 'Check: passed.';
+      return text(`Done: ${r.file} (${r.width}x${r.height}, ${r.frames} frames, ${r.minutes.toFixed(1)} min). ${problems}`);
+    },
+  },
+  {
+    name: 'voice',
+    description: 'Record one line of narration with a free voice (no account needed) and save its word timings. Languages include English (en, Indian English by default), Hindi (hi), Marathi (mr) and more. Saves film-folder/vo/<file>.wav and <file>.words.json.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, text: { type: 'string' }, file: { type: 'string', description: 'Name without extension, e.g. "a1"' }, lang: { type: 'string', default: 'en' }, voice: { type: 'string' } }, required: ['film', 'text', 'file'] },
+    run: async ({ film, text: line, file, lang, voice }) => {
+      const dir = existingFilm(film);
+      if (!/^[\w-]{1,40}$/.test(String(file))) throw new Error('file is a short name like "a1".');
+      const out = inside(dir, `vo/${file}.wav`);
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      const r = await speak(String(line), { out, lang, voice });
+      fs.writeFileSync(r.wav.replace(/\.wav$/, '.words.json'), JSON.stringify(r.words, null, 1));
+      const lw = r.words[r.words.length - 1];
+      const end = lw ? +lw.t + (+lw.d || 0) : 0;
+      return text(`Saved vo/${file}.wav (${r.engine}), ${r.words.length} words${end ? `, about ${Number(end).toFixed(1)} s` : ''}. Word times: ${r.words.slice(0, 12).map((w) => `${w.w}@${(+w.t).toFixed(2)}`).join(' ')}${r.words.length > 12 ? ' ...' : ''}`);
+    },
+  },
+  {
+    name: 'sound',
+    description: 'Add sound to a rendered film without re-rendering: the page\'s cues as effects made in code, the voice lines, and music (music: "synth" for a placeholder bed made in code, a file in the film folder, or none). Mixes to -16 LUFS. voice_lines is a JSON file in the film folder: [{ "file": "a1.wav", "t": 0.9 }] with paths relative to it.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, video: { type: 'string', default: 'out/film.mp4' }, voice_lines: { type: 'string', description: 'e.g. "vo/lines.json"' }, music: { type: 'string', default: 'synth' }, mood: { type: 'string', enum: ['warm', 'dark'], default: 'warm' } }, required: ['film'] },
+    run: async ({ film, video = 'out/film.mp4', voice_lines: lines, music = 'synth', mood = 'warm' }) => {
+      const dir = existingFilm(film);
+      const r = await addSound({ film: inside(dir, video), voiceLines: lines ? inside(dir, lines) : null, music: music === 'synth' || music === 'none' || !music ? (music === 'none' ? null : 'synth') : inside(dir, music), mood });
+      const v = await verify(r.out);
+      return text(`Saved ${r.out}: ${r.cues} cues, ${r.lufs} LUFS, true peak ${r.truePeak} dBTP. ${v.problems.length ? `Problems: ${v.problems.join('; ')}` : 'Check: passed.'}`);
+    },
+  },
+  {
+    name: 'show_folder',
+    description: 'Open the film\'s folder on the person\'s computer (Explorer, Finder), to find the finished video in out/.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' } }, required: ['film'] },
+    run: ({ film }) => {
+      const dir = existingFilm(film);
+      const [cmd, args] = process.platform === 'win32' ? ['explorer', [dir]] : process.platform === 'darwin' ? ['open', [dir]] : ['xdg-open', [dir]];
+      try { spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref(); } catch { /* the path is in the reply */ }
+      return text(`Opened ${dir}`);
+    },
+  },
+];
+
+const RESOURCES = [{ uri: 'motion-kit://guide', name: 'guide', title: 'How to make a film with motion-kit', mimeType: 'text/markdown', description: 'The full guide: workflow, page format, API and quality checks.' }];
+const PROMPTS = [{ name: 'make-a-film', title: 'Make a film', description: 'Start a new film from an idea, following the motion-kit guide.', arguments: [{ name: 'idea', description: 'What the film is about', required: true }] }];
+
+/** Handles one JSON-RPC request; returns the result (or throws { code, message }). */
+export async function handle(method, params = {}) {
+  switch (method) {
+    case 'initialize':
+      return {
+        protocolVersion: PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[PROTOCOLS.length - 1],
+        capabilities: { tools: { listChanged: false }, resources: {}, prompts: {} },
+        serverInfo: { name: 'motion-kit', title: 'motion-kit: films made of code', version: KIT_VERSION },
+        instructions: `motion-kit makes videos from code: product films, app explainers, reels and intros, rendered on this computer. Call the guide tool first and follow it. Films are saved in ${HOME()}.`,
+      };
+    case 'ping':
+      return {};
+    case 'tools/list':
+      return { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) };
+    case 'tools/call': {
+      const tool = TOOLS.find((t) => t.name === params.name);
+      if (!tool) throw { code: -32602, message: `Unknown tool: ${params.name}` };
+      try {
+        return await tool.run(params.arguments || {});
+      } catch (e) {
+        return { content: [{ type: 'text', text: e.message || String(e) }], isError: true };
+      }
+    }
+    case 'resources/list':
+      return { resources: RESOURCES };
+    case 'resources/read':
+      if (params.uri !== 'motion-kit://guide') throw { code: -32602, message: `Unknown resource: ${params.uri}` };
+      return { contents: [{ uri: params.uri, mimeType: 'text/markdown', text: guideText() }] };
+    case 'prompts/list':
+      return { prompts: PROMPTS };
+    case 'prompts/get':
+      if (params.name !== 'make-a-film') throw { code: -32602, message: `Unknown prompt: ${params.name}` };
+      return {
+        description: 'Make a film with motion-kit',
+        messages: [{ role: 'user', content: { type: 'text', text: `I want a film: ${params.arguments?.idea || '(ask me what about)'}\n\nUse the motion-kit tools. Read the guide first and follow it: ask me your brief questions in one message, show me key frames before animating, give me the preview link, then render with sound.` } }],
+      };
+    default:
+      throw { code: -32601, message: `Method not found: ${method}` };
+  }
+}
+
+/** Runs the server on stdin/stdout until stdin closes. */
+export function runMcp() {
+  const write = process.stdout.write.bind(process.stdout);
+  // the library's own output (render logs, progress) must never reach the protocol stream
+  process.stdout.write = (chunk, ...rest) => process.stderr.write(chunk, ...rest);
+  console.log = (...a) => process.stderr.write(a.join(' ') + '\n');
+  const send = (msg) => write(JSON.stringify(msg) + '\n');
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', async (line) => {
+    if (!line.trim()) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch { return send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+    if (msg.id === undefined || msg.id === null) return; // a notification: nothing to answer
+    try {
+      send({ jsonrpc: '2.0', id: msg.id, result: await handle(msg.method, msg.params) });
+    } catch (e) {
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: e.code || -32603, message: e.message || String(e) } });
+    }
+  });
+  rl.on('close', async () => {
+    for (const p of previews.values()) await p.close().catch(() => {});
+    process.exit(0);
+  });
+  process.stderr.write(`motion-kit MCP server ${KIT_VERSION}: films in ${HOME()}\n`);
+}

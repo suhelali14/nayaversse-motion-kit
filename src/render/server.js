@@ -50,7 +50,11 @@ function threeDir() {
 }
 
 /** mounts: { '/fonts/': '/abs/dir/' } extra folders to serve. */
-export function serve(root, { mounts = {}, port = 0 } = {}) {
+/**
+ * Serves a film's folder and the kit on 127.0.0.1. `routes` adds handlers by exact path
+ * ({ '/__mk/events': (req, res) => ... }), answered before files; the preview uses them.
+ */
+export function serve(root, { mounts = {}, port = 0, routes = {} } = {}) {
   // a mount given without a trailing slash that points at a folder is a folder mount
   const userMounts = Object.entries(mounts).map(([prefix, dir]) => {
     try { if (!prefix.endsWith('/') && fs.statSync(dir).isDirectory()) return [prefix + '/', dir]; } catch { /* missing: 404s */ }
@@ -69,10 +73,11 @@ export function serve(root, { mounts = {}, port = 0 } = {}) {
     s.pipe(res);
   };
   const server = http.createServer((req, res) => {
-    // only this machine's renderer, by its own address (no DNS rebinding)
-    if (req.headers.host !== `127.0.0.1:${port0}`) { res.writeHead(403); return res.end(); }
+    // only this machine, by its own address (no DNS rebinding)
+    if (req.headers.host !== `127.0.0.1:${port0}` && req.headers.host !== `localhost:${port0}`) { res.writeHead(403); return res.end(); }
     let u;
     try { u = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
+    if (Object.hasOwn(routes, u)) return routes[u](req, res);
     for (const [prefix, dir] of table) {
       if (!u.startsWith(prefix)) continue;
       // a mount can be one file (a font) or a folder
@@ -96,10 +101,10 @@ export function serve(root, { mounts = {}, port = 0 } = {}) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('not found');
   });
-  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
+  return new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', () => {
     const { port: p } = server.address();
     port0 = p;
     // keep-alive connections would hold close() open: drop them first
-    resolve({ url: `http://127.0.0.1:${p}`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }) });
+    resolve({ url: `http://127.0.0.1:${p}`, port: p, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }) });
   }));
 }

@@ -1,7 +1,7 @@
 {
-  "name": "@nayaversse/motion-kit",
-  "version": "0.1.0",
-  "description": "Films made of code: deterministic motion, a three.js product studio, and a crash-safe renderer that gives the same output on every machine.",
+  "name": "@nayaverse/motion-kit",
+  "version": "0.2.0",
+  "description": "The product video engine for developers and for anyone with an AI assistant: films made of code, previewed live, checked in plain words, and rendered crash-safe on any machine.",
   "type": "module",
   "license": "MIT",
   "author": "Nayaversse",
@@ -13,12 +13,19 @@
   "keywords": [
     "motion graphics",
     "video",
+    "product video",
+    "explainer",
     "three.js",
     "ffmpeg",
     "playwright",
-    "claude",
     "renderer",
-    "deterministic"
+    "deterministic",
+    "mcp",
+    "ai",
+    "agents",
+    "claude",
+    "codex",
+    "cursor"
   ],
   "bin": {
     "motion-kit": "bin/motion-kit.js"
@@ -30,12 +37,18 @@
     "./audio": "./src/audio/mix.js",
     "./tts": "./src/audio/tts.js",
     "./qc": "./src/qc/verify.js",
-    "./doctor": "./src/doctor/doctor.js"
+    "./doctor": "./src/doctor/doctor.js",
+    "./check": "./src/qc/check.js",
+    "./preview": "./src/preview/preview.js",
+    "./create": "./src/cli/create.js",
+    "./soundtrack": "./src/audio/soundtrack.js",
+    "./mcp": "./src/mcp/server.js"
   },
   "files": [
     "bin",
     "src",
     "examples",
+    "guide",
     "README.md",
     "LICENSE"
   ],
@@ -45,7 +58,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "doctor": "node bin/motion-kit.js doctor --bench",
-    "samples": "node bin/motion-kit.js render examples/product-film/index.html --preset standard --out samples/product-film.mp4 && node bin/motion-kit.js render examples/kinetic-reel/index.html --preset standard --out samples/kinetic-reel.mp4"
+    "samples": "node bin/motion-kit.js render examples/product-film/index.html --preset standard --out samples/product-film.mp4"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -55,5 +68,11 @@
   },
   "optionalDependencies": {
     "ffmpeg-static": "^5.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "bugs": {
+    "url": "https://github.com/suhelali14/nayaversse-motion-kit/issues"
   }
 }

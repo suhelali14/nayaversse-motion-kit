@@ -1,0 +1,100 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Starter · motion-kit</title>
+<!--
+  The starting point for a new film: a light studio, one hero object, one line of type, a sound cue.
+  16:9, 6 s. Replace the words, colours and objects with the film's own; keep the structure.
+
+  Beats
+   0.00  the tile rises out of the floor and turns to face the camera (whoosh at 0.25)
+   0.70  the headline rises word by word
+   1.60  the small line under it fades in, letter-spacing tightening
+   2.40  the chip pops in beside the tile (pop)
+   3.00  slow push in to the end
+-->
+<style>
+  @font-face { font-family: Inter; src: url(/mk-fonts/inter.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #efece6; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: radial-gradient(80% 90% at 30% 45%, #faf8f4 0%, #efebe4 60%, #e2dcd2 100%); }
+  #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  #ov { position: absolute; inset: 0; pointer-events: none; font-family: Inter, sans-serif; color: #15151a; }
+  #grain { position: absolute; inset: 0; opacity: 0.045; mix-blend-mode: overlay; pointer-events: none; }
+  .head { position: absolute; left: 1010px; top: 375px; font: 800 96px Jakarta, sans-serif; letter-spacing: -0.045em; line-height: 1.02; white-space: nowrap; }
+  .head b { color: var(--accent); font-weight: 800; }
+  .sub { position: absolute; left: 1014px; top: 610px; font: 500 30px Inter, sans-serif; color: #6b6a72; white-space: nowrap; }
+  .chip { position: absolute; left: 0; top: 0; padding: 14px 24px; border-radius: 999px; background: rgba(255,255,255,0.82); border: 1px solid rgba(255,255,255,0.95);
+          box-shadow: 0 18px 40px -18px rgba(30,25,20,0.35); font: 600 26px Inter, sans-serif; white-space: nowrap; display: flex; align-items: center; gap: 12px; }
+  .chip i { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage"><canvas id="gl"></canvas><div id="ov"></div><div id="grain"></div></div>
+<script type="module">
+import { clamp, cue, defineScene, drift, ease, kf, lerp, pop, query, riseBlur, seg, split, spring, springs } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+
+// Change these first.
+const ACCENT = '#2f6bff';
+const MARK = 'N';
+const HEAD = 'Your idea,<br><b>in motion.</b>';
+const SUB = 'Made of code. Rendered on your machine.';
+const CHIP = 'Ready in minutes';
+
+const W = 1920, H = 1080, DUR = 6;
+document.documentElement.style.setProperty('--accent', ACCENT);
+await Promise.all([document.fonts.load('800 96px Jakarta'), document.fonts.load('500 30px Inter'), document.fonts.load('800 300px Jakarta')]);
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, fov: 28, look: 'light', quality: query('quality', 'mid'), accent: ACCENT });
+const { scene, camera } = S;
+
+// the tile's mark, drawn on a canvas so it is exact
+const mc = document.createElement('canvas'); mc.width = mc.height = 512;
+const m = mc.getContext('2d');
+m.font = '800 300px Jakarta'; m.fillStyle = '#ffffff'; m.textAlign = 'center'; m.textBaseline = 'middle'; m.fillText(MARK, 256, 276);
+const tile = S.tile(S.canvasTex(mc), ACCENT);
+tile.scale.setScalar(1.5);
+scene.add(tile);
+const floor = S.shadow(2, 2);
+floor.position.y = -0.85;
+
+const head = S.el(`<div class="head">${HEAD}</div>`);
+const words = split(head);
+const sub = S.el(`<div class="sub">${SUB}</div>`);
+const chip = S.el(`<div class="chip"><i></i>${CHIP}</div>`);
+
+const camZ = kf([[0, 5.4], [3, 5.4], [6, 4.9, ease.inOutSine]]);
+cue(0.25, 'whoosh', 'the tile rises');
+cue(2.4, 'pop', 'the chip');
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  samples: (t) => (t < 0.9 ? 4 : 1),
+  frame(t) {
+    const up = springs.heavy(t - 0.05);
+    const [dx, dy, dr] = drift(t, 1);
+    tile.position.set(-1.05 + dx, lerp(-1.9, 0.1, up) + dy, 0);
+    tile.rotation.set(0.12 + dr * 0.4, lerp(-1.4, -0.32, spring(t - 0.05, 0.9, 0.7)) + Math.sin(t * 0.5) * 0.04, -0.05);
+    floor.position.x = tile.position.x;
+    floor.material.opacity = 0.55 * clamp(up);
+    camera.position.set(Math.sin(t * 0.3) * 0.12, 0.08, camZ(t));
+    camera.lookAt(0.15, 0, 0);
+
+    riseBlur(words, t, 0.7, { gap: 0.08 });
+    const sk = ease.outExpo(seg(t, 1.6, 2.4));
+    sub.style.opacity = String(sk);
+    sub.style.letterSpacing = `${lerp(0.12, 0, sk).toFixed(3)}em`;
+
+    const [cx, cy] = S.proj(tile, [0.36, -0.36, 0.1]);
+    chip.style.opacity = String(clamp((t - 2.4) / 0.2));
+    pop(chip, t, 2.4, { base: `translate(${cx.toFixed(1)}px, ${cy.toFixed(1)}px)` });
+
+    S.grain(t);
+    S.render();
+  },
+});
+</script>
+</body>
+</html>
