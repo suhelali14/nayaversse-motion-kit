@@ -15,13 +15,15 @@ import { createFilm, TEMPLATES } from '../src/cli/create.js';
 import { checkPage, formatCheck } from '../src/qc/check.js';
 import { startPreview } from '../src/preview/preview.js';
 import { runMcp } from '../src/mcp/server.js';
+import { prepareFootage } from '../src/footage/prepare.js';
+import { transcribe } from '../src/audio/transcribe.js';
 import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const [cmd, ...rest] = process.argv.slice(2);
 const args = { _: [] };
 // flags that never take a value, so `render --fresh film.html` keeps film.html as the page
-const FLAGS = new Set(['fresh', 'hw', 'keep-parts', 'no-verify', 'bench', 'json', 'help', 'open', 'no-install']);
+const FLAGS = new Set(['fresh', 'hw', 'keep-parts', 'no-verify', 'bench', 'json', 'help', 'open', 'no-install', 'clean']);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--') && FLAGS.has(a.slice(2))) { args[a.slice(2)] = true; continue; }
@@ -42,6 +44,14 @@ Start here
   check <page.html> [--json]          mistakes in plain words, with the fix for each
   mcp                                 run as an MCP server, for chat apps (Claude Desktop and others)
 
+Your own footage
+  footage <clip> --out film/footage [--size 1080x1920] [--fps 30] [--keep 0.4-5.2,6.1-9] [--zoom 1.2] [--focus 0.5,0.4]
+         [--grade warm|neutral|none] [--clean]
+                                      a raw clip (phone video, screen recording) as frames + sound a page can show
+                                      exactly: rotation, iPhone HDR to normal colour, crop, grade, kept stretches
+  transcribe <audio|video> [--out words.json] [--model small|large-v3-turbo] [--lang en|hi] [--prompt "..."]
+                                      word times for captions (needs Python + pip install faster-whisper)
+
 Make and render
   doctor [--bench]                    this machine, its tier, and how long renders take here
   render <page.html> [--out film.mp4] [--preset draft|standard|master] [--gl software|gpu] [--hw]
@@ -58,7 +68,7 @@ Make and render
   loudness <file> [--normalize out.wav] [--lufs -16] [--tp -1.5]
   ffmpeg <args...>                    the bundled ffmpeg (crops, muxes, frame grabs), so nothing needs to be on the PATH
   sound  <film.mp4> [--cues film.cues.json] [--voice vo.wav | --voice-lines lines.json] [--music m.wav|synth] [--mood warm|dark]
-         [--out film-sound.mp4] [--lufs -16]   (lines.json: [{ "file": "vo/a1.wav", "t": 0.3 }, ...])
+         [--out film-sound.mp4] [--lufs -16]   (lines.json: [{ "file": "a1.wav", "t": 0.3 }, ...], paths relative to it)
                                       effects on the film's cues (made in code), under the voice and music,
                                       normalised, put on the film; also writes the mix and an effects-only stem
 `;
@@ -136,6 +146,21 @@ try {
     console.log(`  1. Open the folder in your AI assistant (Claude Code, Codex, Cursor, Copilot, Gemini CLI, ...).`);
     console.log('     It reads AGENTS.md there and knows how to make the film. Tell it what you want.');
     console.log(`  2. Or watch the template now:  cd "${path.relative(process.cwd(), r.dir) || '.'}"  then  npm run preview`);
+  } else if (cmd === 'footage') {
+    const clip = args._[0];
+    if (!clip || !args.out) throw new Error('footage needs a clip and a folder: motion-kit footage my-clip.mov --out film/footage');
+    const [fw, fh] = String(args.size || '1080x1920').split('x').map(Number);
+    const keep = typeof args.keep === 'string' ? args.keep.split(',').map((r) => r.split('-').map(Number)) : null;
+    const m = await prepareFootage(clip, args.out, {
+      width: fw, height: fh, fps: +(args.fps || 30), keep, zoom: +(args.zoom || 1),
+      focus: typeof args.focus === 'string' ? args.focus.split(',').map(Number) : [0.5, 0.5],
+      grade: args.grade || 'warm', clean: Boolean(args.clean), log: (s) => console.log(s),
+    });
+    console.log(`${path.resolve(args.out)}  ${m.frames} frames (${m.duration} s at ${m.fps} fps, ${m.width}x${m.height})${m.hdr ? ', HDR tone-mapped' : ''}${m.audio ? ', sound in audio.wav' : ''}`);
+  } else if (cmd === 'transcribe') {
+    if (!args._[0]) throw new Error('transcribe needs a file: motion-kit transcribe film/footage/audio.wav');
+    const r = await transcribe(args._[0], { out: args.out || null, model: args.model || 'small', lang: args.lang || null, prompt: typeof args.prompt === 'string' ? args.prompt : null });
+    console.log(`${r.file}  ${r.words.length} words (${r.lang}, ${r.device}). Read it once and fix misheard names and numbers.`);
   } else if (cmd === 'templates') {
     for (const [k, v] of Object.entries(TEMPLATES)) console.log(`${k.padEnd(15)} ${v}`);
   } else if (cmd === 'check') {

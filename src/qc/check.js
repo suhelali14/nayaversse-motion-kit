@@ -31,7 +31,9 @@ function scanSource(file, add) {
       if (/^\s*(\/\/|\*|\/\*|<!--)/.test(line)) return;
       for (const r of SOURCE_RULES) if (r.re.test(line)) add(r.level, `${rel} line ${i + 1} ${r.what}: ${line.trim().slice(0, 90)}`, r.fix);
     });
-    for (const m of src.matchAll(/(?:import\s[^'"]*?from\s*|import\s*\(\s*)['"](\.{1,2}\/[^'"]+\.m?js)['"]/g)) visit(path.resolve(path.dirname(f), m[1]));
+    // modules it imports (with or without names, or dynamically) and scripts it loads by tag
+    for (const m of src.matchAll(/(?:import\s[^'"]*?from\s*|import\s*\(\s*|import\s*)['"](\.{0,2}\/?[^'":]+\.m?js)['"]/g)) if (!m[1].startsWith('/')) visit(path.resolve(path.dirname(f), m[1]));
+    for (const m of src.matchAll(/<script[^>]*\bsrc=["']([^"':]+\.m?js)["']/g)) if (!m[1].startsWith('/')) visit(path.resolve(path.dirname(f), m[1]));
   };
   visit(file);
 }
@@ -105,9 +107,9 @@ const TEXT_BOXES = () => {
     r.glyph = r0.height;
     let b = el;
     while (b !== stage && b.parentElement && inline(getComputedStyle(b).display)) b = b.parentElement;
-    // the top-level overlay element it belongs to: collisions are between separate elements, not inside one
+    // the positioned element it belongs to: collisions are between separately placed elements, not inside one
     let top = b;
-    while (top.parentElement && top.parentElement !== stage && top.parentElement.id !== 'ov') top = top.parentElement;
+    while (top !== stage && !/^(absolute|fixed)$/.test(getComputedStyle(top).position) && top.parentElement) top = top.parentElement;
     if (!tops.has(top)) tops.set(top, tops.size);
     const x = blocks.get(b) || { text: '', l: Infinity, t: Infinity, r: -Infinity, b: -Infinity, h: Infinity, font: '', top: tops.get(top) };
     x.text += tn.textContent;
@@ -226,7 +228,7 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
         const over = Math.max(-b.l, -b.t, b.r - info.width, b.b - info.height);
         if (over > 2) { const o = off.get(b.text) || { times: [], over: 0 }; if (!o.times.includes(t)) o.times.push(t); o.over = Math.max(o.over, over); off.set(b.text, o); }
         if (b.h < (portrait ? 26 : 20)) small.set(b.text, Math.round(b.h));
-        if (portrait && (b.t < info.height * 0.14 || b.b > info.height * 0.8)) add('tip', `"${b.text}" sits in the ${b.t < info.height * 0.14 ? 'top 14%' : 'bottom 20%'} of a 9:16 film.`, 'Reels, Shorts and Stories put their buttons and captions there. Move text into the middle unless it is decoration.');
+        if (portrait && (b.t < info.height * 0.14 || b.b > info.height * 0.8)) add('tip', `"${b.text.replace(/\d/g, '#')}" sits in the ${b.t < info.height * 0.14 ? 'top 14%' : 'bottom 20%'} of a 9:16 film.`, 'Reels, Shorts and Stories put their buttons and captions there. Move text into the middle unless it is decoration.');
       }
       for (let i = 0; i < boxes.length; i++) {
         for (let j = i + 1; j < boxes.length; j++) {
@@ -240,16 +242,16 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
       }
     }
     for (const [text, o] of off) {
-      const atEnd = o.times.includes(info.duration);
+      const atEnd = o.times.some((x) => Math.abs(x - info.duration) < 0.01);
       add(o.times.length > 1 || atEnd ? 'warn' : 'tip', `"${text}" runs off the frame by ${Math.round(o.over)} px at ${o.times.slice(0, 4).join(', ')} s.`, 'Make it smaller, move it in, or break the line. Ignore this if it is meant to slide in or out at that moment.');
     }
     for (const [pair, ts] of overlaps) add(ts.length > 1 ? 'warn' : 'tip', `${pair} overlap at ${ts.slice(0, 4).join(', ')} s.`, 'Move one, or show them at different moments. Ignore this if one is meant to pass over the other.');
     for (const [text, h] of small) add('tip', `"${text}" is small (${h} px tall).`, `On a phone it is hard to read: keep text at least ${portrait ? 26 : 20} px tall at this stage size.`);
-    const loaded = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/^["']|["']$/g, '')));
+    const loaded = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/^["']|["']$/g, '').toLowerCase()));
     const failed = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'error').map((f) => f.family.replace(/^["']|["']$/g, '')));
     for (const f of new Set(failed)) add('error', `The font "${f}" failed to load.`, 'Check the font file path in its @font-face rule; put the woff2 next to the page.');
     for (const f of fonts) {
-      if (!loaded.includes(f)) add('warn', `Text uses the font "${f}", which the page does not load.`, 'Machines fall back to different system fonts. Add an @font-face for it with a woff2 next to the page, or use Inter or Jakarta from /mk-fonts/.');
+      if (!loaded.includes(f.toLowerCase()) && !/^(serif|sans-serif|monospace|system-ui|cursive)$/i.test(f)) add('warn', `Text uses the font "${f}", which the page does not load.`, 'Machines fall back to different system fonts. Add an @font-face for it with a woff2 next to the page, or use Inter or Jakarta from /mk-fonts/.');
     }
 
     // determinism: the same moments again, in a jumbled order, must come out the same
@@ -272,7 +274,7 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
       fs.writeFileSync(shot, await page.screenshot({ type: 'jpeg', quality: 92 }));
       if (sha(fs.readFileSync(shot)) !== sha(fs.readFileSync(first.shot))) {
         const s = await ssimImages(first.shot, shot);
-        if (s < 0.995) add('error', `At ${t} s the 3D or canvas picture depends on which moment was drawn before (similarity ${s.toFixed(3)}).`, 'Set every object\'s position, rotation, scale, material and every canvas drawing from t in frame(t), and clear canvases before drawing.');
+        if (s < 0.999) add('error', `At ${t} s the 3D or canvas picture depends on which moment was drawn before (similarity ${s.toFixed(3)}).`, 'Set every object\'s position, rotation, scale, material and every canvas drawing from t in frame(t), and clear canvases before drawing.');
       }
     }
     const staleList = [...stale].sort((a, b) => b[1].length - a[1].length);

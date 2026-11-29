@@ -2,7 +2,11 @@
 
 Instructions for an AI assistant (Codex, Cursor, Gemini CLI, GitHub Copilot, Claude, Windsurf, Cline or any other) helping someone make a video with [@nayaverse/motion-kit](https://github.com/suhelali14/nayaversse-motion-kit). Read all of it before you start.
 
-A motion-kit film is one HTML page that can draw any moment of the film from a time value. motion-kit renders it to an MP4: motion blur, sound, and a check of the finished file. Everything on screen is made in code, including lit 3D objects, phone screens, glass UI, kinetic type and light. No image or video models and no stock footage, which is why type, UI and numbers are always exact and a film can be changed a word at a time.
+A motion-kit film is one HTML page that can draw any moment of the film from a time value. motion-kit renders it to an MP4: motion blur, sound, and a check of the finished file. Everything on screen is made in code, including lit 3D objects, phone screens, glass UI, kinetic type and light. No image or video models and no stock footage: the type, UI and numbers on screen are exactly what you write.
+
+**Where you are.** If this file sits in a film folder (it holds `film/index.html` and `package.json`), the film is `film/index.html`: edit that page. Never run `create` inside it. Run commands from this folder with `npx @nayaverse/motion-kit <command>` (always the full name: a bare `npx motion-kit` could fetch an unrelated package) or the npm scripts in `package.json` (`npm run preview`, `npm run check`, `npm run draft`, `npm run render`). If `node_modules` is missing, run `npm install` first.
+
+**If you reach motion-kit through MCP tools** (a chat app), the commands below map to tools: `create` is `new_film`, `check` is `check`, `stills` and `sheet` are `stills`, `preview` is `preview`, `render` is `render` then `job_status`, `say` is `voice`, `sound` is `sound`, `doctor` is `doctor`. Skip what has no tool (installing a browser, ffmpeg frame grabs); `stills` covers looking at frames.
 
 ## Who you are working for
 
@@ -10,19 +14,22 @@ Assume the person does not write code. They describe the film; you do everything
 - Run every command yourself. Never ask them to edit a file or run a terminal command you could run.
 - Speak plainly. Show them frames (images) and the preview link, not code, unless they ask for code.
 - Ask once, in one message, then work. Stop for their approval at the two points marked **STOP** below.
-- Tell them how long a render will take before you start one.
+- Tell them how long a render will take before you start one, using the numbers `doctor --bench` printed on their machine.
+- If you cannot view images, run `check --json` and ask the person to look at the frames and the preview.
 
 ## 0. Check the machine (once)
 
 ```bash
-npx motion-kit doctor --bench
+npx @nayaverse/motion-kit doctor --bench
 ```
 
-This prints the machine's tier and how long a film takes there. Tell the person in one line, for example: "Your laptop renders a 30-second film in about 4 minutes at 1080p." If it says there is no browser, run `npx playwright install chromium`.
+This prints the machine's tier and how long a film takes there. Tell the person in one line, with the numbers it printed. If it says there is no browser, run `npx playwright-core install chromium`.
+
+The free neural voice (step 6) needs Python with `pip install edge-tts`. If Python is there and edge-tts is not, install it. Without Python, the computer's own voice is used: flatter, often without Hindi or Marathi, and with estimated word times. Tell the person which one they will get.
 
 | Tier | Machine | Use |
 | --- | --- | --- |
-| Lite | under 8 GB RAM | `--preset standard`, one worker (picked automatically) |
+| Lite | under 8 GB RAM | `--preset standard`, one worker (picked automatically); check timing with `draft` first |
 | Standard | 8 GB+, no strong GPU | `--preset standard` |
 | Creator | 16 GB+ and a 6 GB+ GPU | `--preset master --gl gpu --hw` for the final |
 | Studio | 32 GB+ and a 12 GB+ GPU | the same, faster |
@@ -56,23 +63,19 @@ Write the beat sheet as a comment at the top of the page, one line per moment, a
 
 ## 3. Key frames, then STOP
 
-Start from a template close to the request, then make it the person's own: new layout, copy, colours and poses. Templates show the API, not a design.
-
-```bash
-npx motion-kit create my-film --template app-explainer   # or product-film, kinetic-reel, personal-intro, blank
-```
+`film/index.html` started from a template. Use it for its structure (the `frame(t)` pattern, the studio, the overlays), then give the film its own layout, copy, colours and poses. Templates show the API, not a design, and their numbers are examples: replace every figure with one the person gave, or remove it. Other templates are in `node_modules/@nayaverse/motion-kit/examples/<name>/index.html` (`npx @nayaverse/motion-kit templates` lists them): read one there if it is closer to the request; never run `create` in this folder.
 
 Build each scene's busiest moment, then:
 
 ```bash
-npx motion-kit check film/index.html                     # mistakes, in plain words, with the fix for each
-npx motion-kit stills film/index.html --at 2.5,7.5,12.5 --out frames
+npx @nayaverse/motion-kit check film/index.html          # mistakes, in plain words, with the fix for each
+npx @nayaverse/motion-kit stills film/index.html --at 1.5,3,4.5 --preset standard --out frames   # times inside the film
 ```
 
-Look at every frame yourself at full size (`check` catches a lot, but only your eyes judge the look). Fix anything clipped, overlapping, too small, too big, washed out or empty. Then show the person the frames with one line per scene, and give them the live preview:
+Look at every frame yourself at full size (`check` catches a lot, but only your eyes judge the look). Fix anything clipped, overlapping, too small, too big, washed out or empty. Then show the person the frames with one line per scene, and give them the live preview (it keeps running; start it in the background):
 
 ```bash
-npx motion-kit preview film/index.html                   # prints a link; the page reloads when you save
+npx @nayaverse/motion-kit preview film/index.html        # prints a link; the page reloads when you save
 ```
 
 **STOP** and wait for their approval or changes.
@@ -91,31 +94,41 @@ Most of the quality comes from here.
 ## 5. Check and render
 
 ```bash
-npx motion-kit check film/index.html                     # must say "No problems"
-npx motion-kit sheet film/index.html --step 0.4 --out sheet.jpg       # timing and framing at a glance
-npx motion-kit render film/index.html --preset standard --from 4 --to 5.5 --out blur.mp4   # each fast move
-npx motion-kit render film/index.html --preset draft --out draft.mp4  # the review copy
+npx @nayaverse/motion-kit check film/index.html          # must say "No problems"
+npx @nayaverse/motion-kit sheet film/index.html --step 0.4 --out frames/sheet.jpg      # timing and framing at a glance
+npx @nayaverse/motion-kit render film/index.html --preset standard --from 4 --to 5.5 --out out/blur.mp4   # each fast move
+npx @nayaverse/motion-kit render film/index.html --preset draft --out out/draft.mp4    # the review copy
 ```
 
-Stills and sheets take one sample per frame, so motion blur only shows in a rendered clip: look at its frames (`npx motion-kit ffmpeg -i blur.mp4 -vf fps=10 blur-%02d.jpg`). Look at stills just before and after every cut (−0.2, −0.1, 0, +0.1 and +0.2 s).
+Stills and sheets take one sample per frame, so motion blur only shows in a rendered clip: look at its frames (`npx @nayaverse/motion-kit ffmpeg -i out/blur.mp4 -vf fps=10 frames/blur-%02d.jpg`). Look at stills just before and after every cut (at -0.2, -0.1, 0, +0.1 and +0.2 s from it).
 
 Send the draft. **STOP** for changes. Then the final:
 
 ```bash
-npx motion-kit render film/index.html --preset standard --out film.mp4   # 1080p; --preset master is 4K
+npx @nayaverse/motion-kit render film/index.html --preset standard --out out/film.mp4  # 1080p; --preset master is 4K
 ```
 
-Write renders outside cloud-synced folders (OneDrive, Dropbox, iCloud): syncing locks growing files and kills the encoder. Run one render at a time.
+Cloud sync (OneDrive, Dropbox, iCloud Drive) locks a growing video file and kills the encoder. If this folder's path contains one of them, render the final outside it: `--out "$HOME/Videos/<name>.mp4"` (in PowerShell, `--out "$env:USERPROFILE\Videos\<name>.mp4"`; on a Mac, `~/Movies/<name>.mp4`), and tell the person where it is. Run one render at a time.
 
 ## 6. Voice and sound (no re-render)
 
 ```bash
-npx motion-kit say "Pick a time that suits you." --out vo/a1.wav           # free voice; --lang hi for Hindi
-npx motion-kit sound film.mp4 --voice-lines vo/lines.json --music synth --out film-sound.mp4
-npx motion-kit verify film-sound.mp4
+npx @nayaverse/motion-kit say "Pick a time that suits you." --out vo/a1.wav     # free voice; --lang hi for Hindi
+npx @nayaverse/motion-kit sound out/film.mp4 --voice-lines vo/lines.json --music synth --out out/film-sound.mp4
+npx @nayaverse/motion-kit verify out/film-sound.mp4
 ```
 
 `vo/lines.json` places each line: `[{ "file": "a1.wav", "t": 0.9 }, { "file": "a2.wav", "t": 4.6 }]` (paths relative to the JSON file). Each `say` also writes `a1.words.json` with the time of every word. `sound` places the page's cues, ducks the music under the voice, mixes to -16 LUFS and puts it on the film. You cannot listen: ask the person to listen once at low volume and say whether any effect is too loud.
+
+## The person's own footage (talking-head reels, vlogs, screen recordings)
+
+When they give you a raw clip, start from the `talking-reel` template (`node_modules/@nayaverse/motion-kit/examples/talking-reel/index.html`; it explains itself at the top).
+
+1. Transcribe the whole raw clip first and read it with its pauses: `npx @nayaverse/motion-kit transcribe my-clip.mov --out frames/raw-words.json`. Decide what to keep: drop repeated phrases and false starts, tighten long pauses. Cut only inside pauses, never inside a word.
+2. Prepare it: `npx @nayaverse/motion-kit footage my-clip.mov --out film/footage --keep 0.45-5.6,5.9-7.5 --zoom 1.2 --focus 0.5,0.4`. iPhone HDR is made normal colour, the rotation is applied, the clip's location data is dropped.
+3. Captions: `npx @nayaverse/motion-kit transcribe film/footage/audio.wav --out film/footage/words.json`, then read it and fix misheard names and numbers. **Captions are the words actually said**, never a tidied script. Ask the person about every name and number.
+4. Design over it: title, name card, punch-ins on key words, graphics that show what is being said, the person's own B-roll (prepare it the same way into another folder). Keep text off the face and out of the top 14% and bottom 20%.
+5. Sound: the clip's own sound is the voice: `npx @nayaverse/motion-kit sound out/film.mp4 --voice film/footage/audio.wav --music synth`.
 
 ## 7. Deliver
 
@@ -139,10 +152,11 @@ The final MP4 (with sound), the page (they can scrub it in the preview), and a s
 </head><body>
 <div id="stage"><canvas id="gl"></canvas><div id="ov"></div><div id="grain"></div></div>
 <script type="module">
-import { defineScene, cue, springs, kf, ease, drift, split, riseBlur } from '/mk/core/index.js';
+import { defineScene, cue, springs, kf, ease, drift, split, riseBlur, query } from '/mk/core/index.js';
 import { makeStudio } from '/mk/studio/studio.js';
 await document.fonts.load('800 80px Jakarta');
-const S = await makeStudio({ W: 1920, H: 1080, look: 'light', accent: '#2f6bff' });
+// quality comes from the render preset (?quality=low|mid|high): pass it on, or presets cannot scale the studio
+const S = await makeStudio({ W: 1920, H: 1080, look: 'light', accent: '#2f6bff', quality: query('quality', 'mid') });
 // ... build objects and overlays once here ...
 defineScene({
   width: 1920, height: 1080, duration: 12, fps: 30,
@@ -156,7 +170,7 @@ defineScene({
 </script></body></html>
 ```
 
-**The one rule: `frame(t)` sets everything from `t` alone.** No timers, no `requestAnimationFrame`, no CSS transitions or animations, no state carried between frames, no `Math.random` or `Date.now` (use `rng(seed)`). Any frame must render correctly on its own, in any order. `npx motion-kit check` tests this and names the element that breaks it.
+**The one rule: `frame(t)` sets everything from `t` alone.** No timers, no `requestAnimationFrame`, no CSS transitions or animations, no state carried between frames, no `Math.random` or `Date.now` (use `rng(seed)`). Any frame must render correctly on its own, in any order. `check` tests this and names the element that breaks it.
 
 The renderer serves the page's folder at `/`, the kit at `/mk/`, three.js at `/three/`, and two fonts at `/mk-fonts/inter.woff2` and `/mk-fonts/jakarta.woff2`. Put any other font (a brand face, Devanagari, other scripts) next to the page as a woff2 and declare it with `@font-face`; never rely on system fonts. Draw icons (stars, ticks) as SVG or canvas shapes, not font glyphs.
 
@@ -211,16 +225,22 @@ The four templates in `examples/` (in the package) are complete films that use a
 
 ## Commands
 
+All as `npx @nayaverse/motion-kit <command>`:
+
 ```
-npx motion-kit create <folder> [--template name]   a new film folder, ready for you to edit
-npx motion-kit preview <page.html>                 a live preview with a timeline; reloads on save
-npx motion-kit check <page.html> [--json]          problems, in plain words, with the fix for each
-npx motion-kit stills <page.html> --at 1,2.5 --out dir
-npx motion-kit sheet <page.html> --step 0.5 --out sheet.jpg
-npx motion-kit render <page.html> --preset draft|standard|master --out film.mp4 [--from s --to s] [--gl gpu --hw]
-npx motion-kit say "text" --out a.wav [--lang hi] [--voice name]
-npx motion-kit sound <film.mp4> [--voice-lines lines.json] [--music synth|file.wav] --out film-sound.mp4
-npx motion-kit verify <film.mp4>
-npx motion-kit doctor [--bench]
-npx motion-kit ffmpeg <args>                       the bundled ffmpeg (crops, frame grabs)
+create <folder> [--template name]   a new film folder (not inside an existing one)
+footage <clip> --out film/footage [--keep a-b,c-d] [--zoom 1.2 --focus 0.5,0.4]   the person's own clip, ready for the page
+transcribe <audio|video> --out words.json [--lang en|hi]   word times for captions (Python + faster-whisper)
+templates                           the templates, with what each shows
+preview <page.html>                 a live preview with a timeline; reloads on save
+check <page.html> [--json]          problems, in plain words, with the fix for each
+stills <page.html> --at 1,2.5 --preset standard --out frames
+sheet <page.html> --step 0.5 --out frames/sheet.jpg
+render <page.html> --preset draft|standard|master --out out/film.mp4 [--from s --to s] [--gl gpu --hw]
+say "text" --out vo/a1.wav [--lang hi] [--voice name]
+voices                              which speech engines work on this machine
+sound <film.mp4> [--voice-lines vo/lines.json] [--music synth|file.wav] --out out/film-sound.mp4
+verify <film.mp4>
+doctor [--bench]
+ffmpeg <args>                       the bundled ffmpeg (crops, frame grabs)
 ```

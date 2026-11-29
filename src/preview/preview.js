@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { serve } from '../render/server.js';
 
 // injected first into the film page: report errors and missing files to the preview
-const CATCH = `<script>(function(){var send=function(m){try{parent.postMessage({mk:'error',msg:String(m).slice(0,300)},'*')}catch(e){}};
+const CATCH = `<script>(function(){var send=function(m){try{parent.postMessage({mk:'error',msg:String(m).slice(0,300)},location.origin)}catch(e){}};
 addEventListener('error',function(e){if(e.target&&e.target!==window){send('Missing file: '+(e.target.currentSrc||e.target.src||e.target.href||e.target.tagName));return}send((e.message||'Error')+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''))},true);
 addEventListener('unhandledrejection',function(e){send(e.reason&&e.reason.message||e.reason)});
 var ce=console.error;console.error=function(){send([].map.call(arguments,String).join(' '));return ce.apply(console,arguments)};})();</script>`;
@@ -91,7 +91,7 @@ function showErrors() {
   else { st.textContent = 'Live'; st.className = 'badge'; $('errors').classList.remove('on'); }
   $('errors').textContent = errors.join('\\n');
 }
-addEventListener('message', (e) => { if (e.data && e.data.mk === 'error') { if (!errors.includes(e.data.msg)) errors.push(e.data.msg); showErrors(); $('errors').classList.add('on'); } });
+addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.mk === 'error') { if (!errors.includes(e.data.msg)) errors.push(e.data.msg); showErrors(); $('errors').classList.add('on'); } });
 $('status').onclick = () => $('errors').classList.toggle('on');
 function marks() {
   const tr = $('track');
@@ -108,7 +108,7 @@ function ready() {
   $('safeBtn').style.display = S.height / S.width > 1.5 ? '' : 'none';
   t = Math.min(t, S.duration); dirty = true; fit(); marks();
 }
-film.addEventListener('load', () => { S = null; errors = []; showErrors(); ready(); });
+film.addEventListener('load', () => { S = null; busy = false; errors = []; showErrors(); ready(); });
 function ui() {
   if (!S) return;
   const f = Math.round(t * S.fps);
@@ -171,7 +171,7 @@ export async function startPreview(pageFile, { port = 4173, open = false, mounts
   const base = path.basename(file);
   const clients = new Set();
   const routes = {
-    '/__mk/preview': (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(shell(base, `/${encodeURIComponent(base)}`)); },
+    '/__mk/preview': (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'self'" }); res.end(shell(base, `/${encodeURIComponent(base)}`)); },
     '/__mk/events': (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 1000\n\n');
@@ -183,7 +183,7 @@ export async function startPreview(pageFile, { port = 4173, open = false, mounts
       let html;
       try { html = fs.readFileSync(file, 'utf8'); } catch { res.writeHead(500); return res.end(); }
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + CATCH) : CATCH + html;
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'self'" });
       res.end(html);
     },
   };
@@ -202,6 +202,7 @@ export async function startPreview(pageFile, { port = 4173, open = false, mounts
   };
   let watcher;
   try { watcher = fs.watch(root, { recursive: true }, (ev, name) => changed(name)); } catch { watcher = fs.watch(root, (ev, name) => changed(name)); }
+  watcher.on('error', () => {});
   const beat = setInterval(() => { for (const c of clients) c.write(': keep-alive\n\n'); }, 25_000);
   const url = `${srv.url}/__mk/preview`;
   if (open) openInBrowser(url);

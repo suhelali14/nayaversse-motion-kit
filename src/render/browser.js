@@ -20,13 +20,24 @@ export function launchArgs(gl = 'software') {
  * installed Chrome, else Edge (both update themselves, so output can drift between versions).
  */
 export async function launch({ gl = 'software' } = {}) {
+  const b = await launchBrowser(gl);
+  if (process.env.MOTION_KIT_OFFLINE !== '1') return b;
+  // offline: pages may load only from this machine's own server
+  const local = (u) => /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u.href);
+  const newPage = b.newPage.bind(b);
+  b.newPage = async (o) => { const p = await newPage(o); await p.route((u) => !local(u), (r) => r.abort()); return p; };
+  return b;
+}
+
+async function launchBrowser(gl) {
   const args = launchArgs(gl);
+  const sandbox = process.env.MOTION_KIT_OFFLINE === '1' ? { chromiumSandbox: true } : {};
   const exe = process.env.MOTION_KIT_CHROME;
-  if (exe && fs.existsSync(exe)) return chromium.launch({ executablePath: exe, args });
+  if (exe && fs.existsSync(exe)) return chromium.launch({ executablePath: exe, args, ...sandbox });
   const errors = [];
   for (const channel of [undefined, 'chrome', 'msedge']) {
     try {
-      return await chromium.launch({ ...(channel ? { channel } : {}), args });
+      return await chromium.launch({ ...(channel ? { channel } : {}), args, ...sandbox });
     } catch (e) {
       errors.push(`${channel ?? 'bundled chromium'}: ${String(e.message).split('\n')[0]}`);
     }

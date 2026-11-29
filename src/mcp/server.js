@@ -12,13 +12,15 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
-import { createFilm, guideText, KIT_VERSION, TEMPLATES, templateName } from '../cli/create.js';
+import { createFilm, guideText, KIT_DIR, KIT_VERSION, TEMPLATES, templateName } from '../cli/create.js';
 import { checkPage, formatCheck } from '../qc/check.js';
 import { renderStills, renderVideo } from '../render/render.js';
 import { startPreview, openInBrowser } from '../preview/preview.js';
 import { speak } from '../audio/tts.js';
 import { addSound } from '../audio/soundtrack.js';
 import { verify } from '../qc/verify.js';
+import { prepareFootage } from '../footage/prepare.js';
+import { transcribe } from '../audio/transcribe.js';
 
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 const TEXT_EXT = /\.(html?|js|mjs|css|json|md|txt|svg|vtt|srt)$/i;
@@ -45,6 +47,17 @@ function inside(dir, rel = '') {
   return p;
 }
 const pageOf = (dir, page) => inside(dir, page || 'film/index.html');
+/** Where write_file may write: the film itself (film/...) and voice-line lists (vo/*.json); never a
+ * hidden folder, package.json or the assistant guides, which other tools would act on later. */
+function writable(dir, rel) {
+  const f = inside(dir, rel);
+  const parts = path.relative(dir, f).split(path.sep);
+  if (parts.some((p) => p.startsWith('.'))) throw new Error('write_file does not write hidden files or folders.');
+  const ok = (parts[0] === 'film' && parts.length > 1) || (parts[0] === 'vo' && parts.length === 2 && /\.json$/i.test(f));
+  if (!ok) throw new Error('write_file writes the film (paths under film/) and voice-line lists (vo/lines.json).');
+  return f;
+}
+const outputs = new Set();
 const text = (s) => ({ content: [{ type: 'text', text: s }] });
 
 const jobs = new Map();
@@ -92,7 +105,7 @@ const TOOLS = [
     description: 'Write a text file in a film folder (creates folders as needed). Use it to write the film page, film/index.html, after reading the guide. The preview reloads when it changes.',
     inputSchema: { type: 'object', properties: { film: { type: 'string' }, path: { type: 'string', default: 'film/index.html' }, content: { type: 'string' } }, required: ['film', 'content'] },
     run: ({ film, path: rel = 'film/index.html', content }) => {
-      const f = inside(existingFilm(film), rel);
+      const f = writable(existingFilm(film), rel);
       if (!TEXT_EXT.test(f)) throw new Error('write_file writes text files (.html, .js, .css, .json, .md, .svg).');
       if (typeof content !== 'string' || content.length > 3_000_000) throw new Error('The content must be text, under 3 MB.');
       fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -106,6 +119,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { film: { type: 'string' }, source: { type: 'string', description: 'Full path on this computer' }, path: { type: 'string', description: 'Where in the film folder, e.g. "film/logo.png"' } }, required: ['film', 'source', 'path'] },
     run: ({ film, source, path: rel }) => {
       const dir = existingFilm(film);
+      if (/^[\\/]{2}/.test(String(source))) throw new Error('import_file copies files on this computer, not from network paths.');
       const from = path.resolve(String(source));
       const to = inside(dir, rel);
       if (!IMPORT_EXT.test(from) || !IMPORT_EXT.test(to)) throw new Error('import_file copies images, fonts, audio, video and 3D models only.');
@@ -116,10 +130,45 @@ const TOOLS = [
     },
   },
   {
+    name: 'prepare_footage',
+    description: 'Make the person\'s own video (a phone clip, a screen recording) usable in the film: rotation, iPhone HDR to normal colour, cropped to the film\'s shape, kept stretches joined in silence, sound kept. Writes film/footage/ (frames, audio.wav, footage.json) for loadFootage() in the page. Use the talking-reel template for a talking-head reel.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        film: { type: 'string' }, source: { type: 'string', description: 'Full path of the clip on this computer' },
+        folder: { type: 'string', default: 'film/footage', description: 'Inside the film folder' },
+        keep: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'Stretches to keep, in the clip\'s seconds: [[0.4, 5.6], [6.0, 9.2]]. Cut only in pauses.' },
+        zoom: { type: 'number', default: 1 }, focus: { type: 'array', items: { type: 'number' }, description: '[x, y] from 0 to 1, the point to frame on' },
+        width: { type: 'number', default: 1080 }, height: { type: 'number', default: 1920 }, fps: { type: 'number', default: 30 },
+      },
+      required: ['film', 'source'],
+    },
+    run: async ({ film, source, folder = 'film/footage', keep, zoom = 1, focus, width = 1080, height = 1920, fps = 30 }) => {
+      const dir = existingFilm(film);
+      if (/^[\\/]{2}/.test(String(source))) throw new Error('prepare_footage reads clips on this computer, not from network paths.');
+      if (!/\.(mov|mp4|m4v|webm|mkv|avi)$/i.test(String(source))) throw new Error('prepare_footage reads video files (.mov, .mp4, .m4v, .webm, .mkv).');
+      const out = writable(dir, folder);
+      const m = await prepareFootage(path.resolve(String(source)), out, { keep, zoom, focus: focus || [0.5, 0.5], width, height, fps });
+      return text(`Prepared ${m.frames} frames (${m.duration} s at ${m.fps} fps, ${m.width}x${m.height})${m.hdr ? ', HDR made normal colour' : ''}${m.audio ? ', sound in audio.wav' : ''}, in ${path.relative(dir, out)}. Next: transcribe it for captions.`);
+    },
+  },
+  {
+    name: 'transcribe',
+    description: 'Word times for captions from the footage\'s own sound (local speech-to-text; needs Python with faster-whisper on this computer). Writes words.json beside the audio. Read it and fix misheard names and numbers before rendering: captions must be the words actually said.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, audio: { type: 'string', default: 'film/footage/audio.wav' }, lang: { type: 'string' }, model: { type: 'string', default: 'small' } }, required: ['film'] },
+    run: async ({ film, audio = 'film/footage/audio.wav', lang, model = 'small' }) => {
+      const dir = existingFilm(film);
+      const a = inside(dir, audio);
+      const out = writable(dir, path.relative(dir, path.join(path.dirname(a), 'words.json')));
+      const r = await transcribe(a, { out, lang: lang || null, model });
+      return text(`${r.words.length} words (${r.lang}) in ${path.relative(dir, r.file)}: ${r.words.map((w) => w.w).join(' ').slice(0, 600)}`);
+    },
+  },
+  {
     name: 'check',
     description: 'Check the film page for mistakes: script errors, missing files, randomness or timers, CSS transitions, moments that depend on the previous frame, text off the frame or overlapping, fonts not loaded, wrong sound cues. Each problem comes with its fix. Run after every change.',
     inputSchema: { type: 'object', properties: { film: { type: 'string' }, page: { type: 'string', default: 'film/index.html' } }, required: ['film'] },
-    run: async ({ film, page }) => text(formatCheck(await checkPage(pageOf(existingFilm(film), page)))),
+    run: async ({ film, page }) => text(formatCheck(await checkPage(pageOf(existingFilm(film), page), { timeoutMs: 25_000 }))),
   },
   {
     name: 'stills',
@@ -157,13 +206,17 @@ const TOOLS = [
       const dir = existingFilm(film);
       const clip = from != null || to != null;
       const file = inside(dir, out || `out/${clip ? 'clip' : { draft: 'draft', standard: 'film', master: 'film-4k' }[preset] || 'film'}.mp4`);
+      if (!/\.mp4$/i.test(file)) throw new Error('A render goes into an .mp4 file, e.g. "out/film.mp4".');
+      if (outputs.has(file)) throw new Error(`A render into ${path.relative(dir, file)} is already running: follow it with job_status, or render into another file.`);
+      outputs.add(file);
       const id = `r${jobs.size + 1}`;
       const job = { id, kind: 'render', state: 'running', film, file, progress: null, log: [], result: null, error: null, started: Date.now() };
       jobs.set(id, job);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       renderVideo({ page: pageOf(dir, page), out: file, preset, from, to, workers: 'auto', log: (s) => job.log.push(s), progress: (p) => { job.progress = p; } })
         .then((r) => { job.state = 'done'; job.result = r; })
-        .catch((e) => { job.state = 'failed'; job.error = e.message; });
+        .catch((e) => { job.state = 'failed'; job.error = e.message; })
+        .finally(() => outputs.delete(file));
       return text(`Render ${id} started: ${preset}${clip ? ` from ${from ?? 0} s to ${to ?? 'the end'}` : ''}, into ${path.relative(dir, file)}. Follow it with job_status.`);
     },
   },
@@ -204,11 +257,37 @@ const TOOLS = [
     name: 'sound',
     description: 'Add sound to a rendered film without re-rendering: the page\'s cues as effects made in code, the voice lines, and music (music: "synth" for a placeholder bed made in code, a file in the film folder, or none). Mixes to -16 LUFS. voice_lines is a JSON file in the film folder: [{ "file": "a1.wav", "t": 0.9 }] with paths relative to it.',
     inputSchema: { type: 'object', properties: { film: { type: 'string' }, video: { type: 'string', default: 'out/film.mp4' }, voice_lines: { type: 'string', description: 'e.g. "vo/lines.json"' }, music: { type: 'string', default: 'synth' }, mood: { type: 'string', enum: ['warm', 'dark'], default: 'warm' } }, required: ['film'] },
-    run: async ({ film, video = 'out/film.mp4', voice_lines: lines, music = 'synth', mood = 'warm' }) => {
+    run: async ({ film, video, voice_lines: lines, music = 'synth', mood = 'warm' }) => {
       const dir = existingFilm(film);
-      const r = await addSound({ film: inside(dir, video), voiceLines: lines ? inside(dir, lines) : null, music: music === 'synth' || music === 'none' || !music ? (music === 'none' ? null : 'synth') : inside(dir, music), mood });
+      // the newest render by default: the final if there is one, else the draft
+      const vid = video || ['out/film.mp4', 'out/draft.mp4'].find((v) => fs.existsSync(path.join(dir, v))) || 'out/film.mp4';
+      if (lines) {
+        const lf = inside(dir, lines);
+        for (const l of JSON.parse(fs.readFileSync(lf, 'utf8'))) inside(dir, path.relative(dir, path.resolve(path.dirname(lf), String(l.file))));
+      }
+      const r = await addSound({ film: inside(dir, vid), voiceLines: lines ? inside(dir, lines) : null, music: music === 'synth' || music === 'none' || !music ? (music === 'none' ? null : 'synth') : inside(dir, music), mood });
       const v = await verify(r.out);
       return text(`Saved ${r.out}: ${r.cues} cues, ${r.lufs} LUFS, true peak ${r.truePeak} dBTP. ${v.problems.length ? `Problems: ${v.problems.join('; ')}` : 'Check: passed.'}`);
+    },
+  },
+  {
+    name: 'doctor',
+    description: 'This computer: its tier, and (bench: true, about 20 s) how long a draft, a 1080p and a 4K render of a 30-second film take here. Use it before telling the person how long a render will take.',
+    inputSchema: { type: 'object', properties: { bench: { type: 'boolean', default: false } } },
+    run: async ({ bench = false }) => {
+      const { doctor, estimate } = await import('../doctor/doctor.js');
+      const d = await doctor();
+      let extra = '';
+      if (bench) {
+        const page = path.join(KIT_DIR, 'examples', 'product-film', 'index.html');
+        const out = path.join(os.tmpdir(), `mk-bench-${process.pid}.mp4`);
+        const t0 = Date.now();
+        const r = await renderVideo({ page, out, preset: 'standard', gl: d.tier.gl, from: 1.4, to: 4.6, workers: 1, verify: false, fresh: true, progress: false, log: () => {} });
+        fs.rmSync(out, { force: true }); fs.rmSync(out.replace(/\.mp4$/, '.cues.json'), { force: true });
+        const est = estimate({ secPerFrame1080: (Date.now() - t0) / 1000 / r.frames, seconds: 30, workers: 1 });
+        extra = ` A 30 s film here: draft about ${est.draft} min, 1080p about ${est.standard} min, 4K about ${est.master} min (one worker; more workers are faster).`;
+      }
+      return text(`${d.hw.cpu}, ${d.hw.ramGB} GB RAM, ${d.hw.gpus.map((g) => g.name).join('; ') || 'no GPU found'}. Tier: ${d.tier.label} (${d.tier.note}).${extra}`);
     },
   },
   {
@@ -270,6 +349,8 @@ export async function handle(method, params = {}) {
 
 /** Runs the server on stdin/stdout until stdin closes. */
 export function runMcp() {
+  // pages rendered for a chat assistant run offline and sandboxed: they cannot send files anywhere
+  process.env.MOTION_KIT_OFFLINE = '1';
   const write = process.stdout.write.bind(process.stdout);
   // the library's own output (render logs, progress) must never reach the protocol stream
   process.stdout.write = (chunk, ...rest) => process.stderr.write(chunk, ...rest);
@@ -284,7 +365,7 @@ export function runMcp() {
     try {
       send({ jsonrpc: '2.0', id: msg.id, result: await handle(msg.method, msg.params) });
     } catch (e) {
-      send({ jsonrpc: '2.0', id: msg.id, error: { code: e.code || -32603, message: e.message || String(e) } });
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: Number.isInteger(e.code) ? e.code : -32603, message: e.message || String(e) } });
     }
   });
   rl.on('close', async () => {

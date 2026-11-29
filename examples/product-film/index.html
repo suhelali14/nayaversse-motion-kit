@@ -76,6 +76,7 @@ function drawScreen(t) {
   // the card: a count that rolls up, and a bar that fills with a moving shine
   rr(18, 150, SW - 36, 250, 26, '#ffffff');
   g.fillStyle = '#6b707a'; g.font = '600 15px Inter'; g.fillText('Google reviews', 42, 190);
+  // EXAMPLE number: in a real film, use a figure the person gave and confirmed, or remove it
   g.fillStyle = '#16181d'; g.font = '800 68px Jakarta'; g.fillText(countUp(1240, t, T.count, 1.5, (v) => Math.round(v).toLocaleString('en-IN')), 40, 268);
   const fill = ease.outCubic(seg(t, T.count + 0.2, T.count + 1.7)) * 0.78;
   rr(42, 312, SW - 84, 14, 7, '#ececef');

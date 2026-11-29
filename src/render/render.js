@@ -128,6 +128,9 @@ export async function renderVideo(opts) {
   const P = PRESETS[opts.preset || 'standard'];
   if (!P) throw new Error(`Unknown preset "${opts.preset}". Use draft, standard or master.`);
   const log = opts.log || ((s) => process.stdout.write(s + '\n'));
+  if (/[\\/](OneDrive[^\\/]*|Dropbox|iCloud ?Drive|Google Drive)[\\/]/i.test(path.resolve(opts.out || ''))) {
+    log('Note: the output is in a cloud-synced folder; if the render fails at the end, render outside it (syncing locks growing files).');
+  }
   needFfmpeg();
   const out = path.resolve(opts.out);
   const outBase = out.replace(/\.mp4$/i, '');

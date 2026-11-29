@@ -18,8 +18,9 @@ export const TEMPLATES = {
   'product-film': '16:9, 8 s: a phone rises in a light studio; its screen counts up; a button is tapped.',
   'kinetic-reel': '9:16, 7 s: big type, a glowing orb with rings, a number that rolls in.',
   'personal-intro': '9:16, 8 s: a person: name and role, skills, three pieces of work, a button.',
+  'talking-reel': '9:16: your own phone video, captions on your words, a title, a name card, punch-ins, an end card. Add your clip with footage.',
 };
-const ALIASES = { blank: 'starter', explainer: 'app-explainer', product: 'product-film', reel: 'kinetic-reel', intro: 'personal-intro' };
+const ALIASES = { blank: 'starter', explainer: 'app-explainer', product: 'product-film', reel: 'kinetic-reel', intro: 'personal-intro', footage: 'talking-reel', talking: 'talking-reel' };
 
 export function templateName(name = 'starter') {
   const t = ALIASES[name] || name;
@@ -43,7 +44,7 @@ A film made with motion-kit. The film is the page in \`film/index.html\`; it sta
    > Make a 20-second film for my bakery's new ordering app. Warm colours. Show ordering a cake in two taps. End on "Order at mybakery.in".
 3. It asks a few questions, shows you key frames, gives you a preview link, and renders the video into \`out/\`.
 
-Using a chat app instead (Claude Desktop, or any app that supports MCP)? See "Use it from a chat app" in the motion-kit README.
+Using a chat app instead (Claude Desktop, or any app that supports MCP)? See "Three ways to use it", point 2, in the motion-kit README.
 
 ## Or do it yourself
 
@@ -100,6 +101,9 @@ export function createFilm(dir, { template = 'starter', install = true, from = n
   }
   fs.mkdirSync(path.join(root, 'out'), { recursive: true });
 
+  if (/[\\/](OneDrive[^\\/]*|Dropbox|iCloud ?Drive|Google Drive)[\\/]/i.test(root + path.sep)) {
+    log(`Note: ${root} is in a cloud-synced folder. Syncing can lock a video while it renders: render the final outside it (see START-HERE.md).`);
+  }
   let installed = false;
   if (install) {
     log('Installing motion-kit in the folder (a minute the first time)...');

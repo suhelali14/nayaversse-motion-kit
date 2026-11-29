@@ -1,0 +1,117 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Talking reel · motion-kit</title>
+<!--
+  A 9:16 reel from your own phone video: the clip, captions on the words you actually say (the word
+  being said in the accent colour), a title over the first seconds, a name card, punch-in zooms on
+  the words that matter, and an end card. Keep the frame(t) pattern; design your own look.
+
+  Put your clip in first (from the film folder):
+    npx @nayaverse/motion-kit footage my-clip.mov --out film/footage --zoom 1.2 --focus 0.5,0.4
+    npx @nayaverse/motion-kit transcribe film/footage/audio.wav --out film/footage/words.json
+  Read words.json once and fix misheard names and numbers. Then sound, with your own voice:
+    npx @nayaverse/motion-kit sound out/film.mp4 --voice film/footage/audio.wav --music synth
+
+  Beats: 0.05 title (whoosh) · NAME_AT name card (pop) · the punch-ins in ZOOMS · END end card (chime)
+-->
+<style>
+  @font-face { font-family: Inter; src: url(/mk-fonts/inter.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #000; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: radial-gradient(90% 60% at 50% 40%, #2a2733 0%, #0d0c12 100%); --accent: #ff7a2f; }
+  #shot { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover; transform-origin: 50% 44%; }
+  #shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.42) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 55%, rgba(0,0,0,.5) 100%); }
+  #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+  #ov { position: absolute; inset: 0; pointer-events: none; font-family: Inter, sans-serif; color: #fff; }
+  #grain { position: absolute; inset: 0; opacity: 0.05; mix-blend-mode: overlay; pointer-events: none; }
+  .abs { position: absolute; white-space: nowrap; }
+  .title { left: 0; right: 0; top: 330px; text-align: center; font: 800 170px Jakarta, sans-serif; letter-spacing: -0.05em; line-height: 1; text-shadow: 0 10px 40px rgba(0,0,0,.45); }
+  .title b { color: var(--accent); }
+  .kick { left: 0; right: 0; top: 540px; text-align: center; font: 700 26px Inter, sans-serif; letter-spacing: 0.32em; text-transform: uppercase; }
+  .name { left: 64px; top: 1030px; padding: 20px 28px 22px; border-radius: 22px; background: rgba(14,14,18,.6); border: 1px solid rgba(255,255,255,.16); }
+  .name b { display: block; font: 800 50px Jakarta, sans-serif; letter-spacing: -0.02em; }
+  .name span { display: block; margin-top: 6px; font: 600 26px Inter, sans-serif; color: var(--accent); }
+  .end { left: 0; right: 0; top: 760px; text-align: center; font: 800 150px Jakarta, sans-serif; letter-spacing: -0.045em; }
+  .end-s { left: 0; right: 0; top: 960px; text-align: center; font: 600 40px Inter, sans-serif; color: rgba(255,255,255,.9); }
+  .cap { left: 70px; right: 70px; top: 1235px; text-align: center; white-space: normal; font: 800 70px Jakarta, sans-serif; letter-spacing: -0.02em; line-height: 1.12; text-shadow: 0 4px 22px rgba(0,0,0,.6), 0 2px 4px rgba(0,0,0,.7); }
+  .help { left: 80px; right: 80px; top: 1500px; white-space: normal; text-align: center; font: 500 30px Inter, sans-serif; color: rgba(255,255,255,.7); line-height: 1.4; }
+  .help code { color: #fff; font-weight: 700; }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage"><img id="shot" alt=""><div id="shade"></div><canvas id="gl"></canvas><div id="ov"></div><div id="grain"></div></div>
+<script type="module">
+import { clamp, cue, defineScene, drift, ease, lerp, pop, query, seg, springs, track, loadFootage, loadWords, captionLines, caption } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+
+// Change these first. Every word and number on screen must be one the person gave.
+const ACCENT = '#ff7a2f';
+const TITLE = 'DAY <b>0</b>';
+const KICKER = 'building in public';
+const NAME = 'Your Name', ROLE = 'What you do';
+const NAME_AT = 1.0;                      // when the name card comes in (s)
+const ZOOMS = [[1.6, 1.07], [3.4, 1.02]]; // punch-ins: [time, zoom], on the words that matter
+const END_TITLE = 'Follow along', END_SUB = 'new part tomorrow';
+const END_HOLD = 2.4;                     // seconds of end card after the last word
+
+const W = 1080, H = 1920;
+document.getElementById('stage').style.setProperty('--accent', ACCENT);
+await Promise.all([document.fonts.load('800 170px Jakarta'), document.fonts.load('700 26px Inter')]);
+// the clip and its words; without them the page still runs and says how to add them
+let clip = null, words = [{ w: 'Add', t: 0.6, d: 0.3 }, { w: 'your', t: 0.95, d: 0.25 }, { w: 'clip', t: 1.25, d: 0.4 }];
+try { [clip, words] = await Promise.all([loadFootage('footage/'), loadWords('footage/words.json')]); } catch { /* no footage yet */ }
+const lines = captionLines(words, { maxChars: 16, maxWords: 3, gap: 0.4 });
+const last = words[words.length - 1];
+const END = clip ? Math.min(clip.duration, last.t + last.d + 0.2) : 4;
+const DUR = +(END + END_HOLD).toFixed(2);
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, look: 'dark', quality: query('quality', 'mid'), accent: ACCENT });
+
+const shot = document.getElementById('shot');
+const title = S.el(`<div class="abs title">${TITLE}</div>`);
+const kick = S.el(`<div class="abs kick">${KICKER}</div>`);
+const name = S.el(`<div class="abs name"><b>${NAME}</b><span>${ROLE}</span></div>`);
+const end = S.el(`<div class="abs end">${END_TITLE}</div>`);
+const endS = S.el(`<div class="abs end-s">${END_SUB}</div>`);
+const cap = S.el('<div class="abs cap"></div>');
+if (!clip) S.el('<div class="abs help">No clip yet. From the film folder run<br><code>npx @nayaverse/motion-kit footage my-clip.mov --out film/footage</code><br>then <code>transcribe</code> (see the top of this page).</div>');
+const zoom = track(1, ZOOMS.map(([t, z]) => [t, z, 1.6, 0.8]));
+const win = (t, a, b, fi = 0.25, fo = 0.3) => clamp((t - a) / fi) * (1 - clamp((t - (b - fo)) / fo));
+
+cue(0.05, 'whoosh', 'title'); cue(NAME_AT + 0.05, 'pop', 'name'); cue(END + 0.1, 'chime', 'end card');
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  samples: (t) => (t < 0.5 ? 4 : 1),
+  frame(t) {
+    const [dx, dy] = drift(t, 0.6);
+    const endK = seg(t, END, END + 0.6);
+    shot.style.opacity = clip ? '1' : '0';
+    shot.style.transform = `translate(${(dx * 6).toFixed(1)}px, ${(dy * 6).toFixed(1)}px) scale(${zoom(t).toFixed(4)})`;
+    shot.style.filter = `blur(${(endK * 10).toFixed(1)}px) brightness(${(1 - endK * 0.5).toFixed(3)})`;
+
+    title.style.opacity = String(clamp(t / 0.12) * (1 - seg(t, 2.1, 2.5)));
+    title.style.transform = `translateY(${(-seg(t, 2.1, 2.5) * 120).toFixed(1)}px) scale(${lerp(1.6, 1, clamp(springs.ui(t - 0.05), 0, 1.2)).toFixed(4)})`;
+    title.style.filter = `blur(${((1 - clamp(t / 0.25)) * 14).toFixed(1)}px)`;
+    kick.style.opacity = String(win(t, 0.45, 2.3, 0.4, 0.3));
+    kick.style.letterSpacing = `${lerp(0.6, 0.32, ease.outExpo(seg(t, 0.45, 1.2))).toFixed(3)}em`;
+
+    pop(name, t, NAME_AT, { base: `translateX(${((1 - ease.outExpo(seg(t, NAME_AT, NAME_AT + 0.5))) * -40).toFixed(1)}px)` });
+    name.style.opacity = String(win(t, NAME_AT, NAME_AT + 2.8, 0.2, 0.35));
+
+    const ek = clamp((t - END - 0.1) / 0.3);
+    end.style.opacity = String(ek);
+    end.style.transform = `scale(${lerp(1.4, 1, clamp(springs.heavy(t - END - 0.1), 0, 1.15)).toFixed(4)})`;
+    endS.style.opacity = String(clamp((t - END - 0.5) / 0.4));
+
+    caption(cap, lines, t, { highlight: ACCENT });
+    S.grain(t);
+    S.render();
+    return clip ? clip.show(shot, Math.min(t, clip.duration)) : undefined;
+  },
+});
+</script>
+</body>
+</html>
