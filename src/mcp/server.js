@@ -175,7 +175,7 @@ const TOOLS = [
   },
   {
     name: 'matte',
-    description: 'Cut the person out of prepared footage (no ML model: GrabCut steered by a face-tracked head-and-body shape; needs Python with opencv-python). Then the page can put big words and 3D BEHIND the person with loadFootage().cut(canvas, t). Takes about a second per frame: say so first. Look at the edges in stills before going on.',
+    description: 'Cut the person out of prepared footage (no ML model: GrabCut steered by a face-tracked head-and-body shape; needs Python with opencv-python). Then the page can put big words and 3D BEHIND the person with loadFootage().cut(canvas, t). Takes about 0.4 s a frame on six cores: say so first. Look at the edges in stills before going on.',
     inputSchema: { type: 'object', properties: { film: { type: 'string' }, folder: { type: 'string', default: 'film/footage' } }, required: ['film'] },
     run: async ({ film, folder = 'film/footage' }) => {
       const dir = existingFilm(film);

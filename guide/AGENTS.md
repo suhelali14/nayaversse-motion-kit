@@ -146,7 +146,7 @@ Choose objects that mean the topic (failure: a seal with a cross; code: blocks w
 **Layers, back to front:** graded footage, a soft backlight glow, words behind the person, 3D behind (`glBack`), the person (`clip.cut(canvas, t)`), words in front, 3D in front (`glFront`), UI and captions. `world(S).renderSplit(glBack, glFront, (o) => o.userData.front, objects)` draws each object into the right layer; set `userData.front` from its depth every frame.
 
 **Pieces:**
-- Footage: `footage` (a second folder for the punch-in), then `matte` on each (about a second a frame; check the edges at full size over a busy frame).
+- Footage: `footage` (a second folder for the punch-in), then `matte` on each (about 0.4 s a frame on six cores; check the edges at full size over a busy frame).
 - 3D (`/mk/studio/world.js`): `coin({ icon })`, `block({ icon, color })`, `ring()`, `shock()`, `gridFloor()`, `shafts()`, `particles()`, `bloom()` (opaque shots only), `render({ bloom })`, `renderSplit()`. Icons: arrowUp, check, cross, code, play, star, rocket, bolt, or a short string.
 - Type: Anton (`/mk-fonts/anton.woff2`) for big words with a white-to-tint gradient on every letter (`.big .mk-ch { background: linear-gradient(...); background-clip: text; color: transparent }`), Playfair italic (`/mk-fonts/playfair-italic.woff2`) for kickers with the key word in the accent colour, a bold sans for one-line captions with the topic words in the accent (`caption(el, lines, t, { emphasis })`).
 - Motion (`/mk/core/index.js`): `splitMasked` + `maskRise` (letters out of the baseline), `slam`, `rollDigits`, `strokeDraw`, `wipeGlow`, `sheenStyle`, and between shots `cutFx` + `zoomBlur` with a light streak.

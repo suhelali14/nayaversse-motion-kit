@@ -92,14 +92,6 @@ npm run check        # mistakes in plain words, with the fix for each
 npm run render       # out/film.mp4, 1080p
 ```
 
-If the package is not on npm yet, use it straight from GitHub (this needs [Git](https://git-scm.com) installed):
-
-```bash
-npx -y github:suhelali14/nayaversse-motion-kit create my-film --from github:suhelali14/nayaversse-motion-kit
-```
-
-and for a chat app, `"args": ["/c", "npx", "-y", "github:suhelali14/nayaversse-motion-kit", "mcp"]` (Windows) or `["-y", "github:suhelali14/nayaversse-motion-kit", "mcp"]`.
-
 You need Node 18+ and a Chromium: motion-kit uses Chrome or Edge if installed, or `npx playwright-core install chromium` for the build matched to the kit's pinned Playwright (the same version everywhere). ffmpeg comes with the package (`ffmpeg-static`); set `MOTION_KIT_FFMPEG` to use your own. The free neural voice needs Python and `pip install edge-tts` (see "Before you start"). `npx @nayaverse/motion-kit doctor --bench` says what your machine is, its tier, and how long a film takes there.
 
 ## Your own idea: build it from parts, not a template
@@ -132,7 +124,7 @@ That is a whole new film in a different colour from four set pieces, a title, a 
 
 For the high-budget look (the Day 1 reel above), the kit has the pieces a motion team would use:
 
-- **The person cut out of every frame, no ML model**: `npx @nayaverse/motion-kit matte film/footage` runs GrabCut (OpenCV) steered by a face-tracked head-and-body shape, seeds each frame from the last, refines the edge against the picture and smooths it over time. In the page, `await clip.cut(canvas, t)` draws the person, so big words and 3D sit behind them. Needs Python and `pip install opencv-python numpy`; about a second a frame.
+- **The person cut out of every frame, no ML model**: `npx @nayaverse/motion-kit matte film/footage` runs GrabCut (OpenCV) steered by a face-tracked head-and-body shape, seeds each frame from the last, refines the edge against the picture and smooths it over time. In the page, `await clip.cut(canvas, t)` draws the person, so big words and 3D sit behind them. Needs Python and `pip install opencv-python numpy`; about 0.4 s a frame on six cores.
 - **Depth split**: `world(S).renderSplit(back, front, isFront)` draws objects into a layer behind the person or in front, so an orbit passes both ways.
 - **A 3D toolkit** (`/mk/studio/world.js`): coins with reeded edges and embossed icons, rounded blocks with icons, glow rings, shockwaves, a scrolling perspective grid floor, volumetric light shafts, drifting particles, and bloom.
 - **Type and motion**: Anton (condensed display) and Playfair italic (kickers) at `/mk-fonts/`, per-letter masked rises, odometer rolls with motion blur, outline draw-on, wipes with a glowing edge, sheens, and zoom-blur hand-offs with a light streak between shots (`/mk/core/index.js`).
@@ -279,10 +271,12 @@ One machine so far: an AMD Ryzen 9 8940HX laptop with 16 GB of RAM, software Web
 
 ## Roadmap
 
-- More templates (the goal is 15): feature announcements, website heroes, square 1:1 social posts, captions and subtitles from the voice's word times, a brand file (logo, colours, fonts) that templates read.
+- An edit mode in the preview for people who do not code: change words, colours and timing on the page itself, saved back to the film.
+- A design check alongside `check`: text contrast against what is behind it, crowded frames, frames with nothing happening.
+- GPU rendering by default where `doctor` finds it safe, so complex 3D renders faster on good machines.
+- More tested templates for specific uses (a restaurant, a shop, real estate, a feature launch, a square 1:1 post), and a brand file (logo, colours, fonts) that templates read.
 - A cross-platform determinism check in CI (Windows, macOS, Linux on the pinned Chromium).
-- Progressive path tracing for hero frames on Studio-tier GPUs, and a depth-of-field and bloom pass sized by tier.
-- Person cut-out for talking-head reels (no model), with type behind the speaker.
+- Progressive path tracing for hero frames on Studio-tier GPUs, and depth of field.
 
 ## Licence
 
