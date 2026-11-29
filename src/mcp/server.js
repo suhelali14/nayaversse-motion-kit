@@ -22,6 +22,8 @@ import { verify } from '../qc/verify.js';
 import { prepareFootage } from '../footage/prepare.js';
 import { transcribe } from '../audio/transcribe.js';
 import { matte } from '../footage/matte.js';
+import { listParts, showPart } from '../parts/catalog.js';
+import { listen, formatListen } from '../qc/listen.js';
 
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 const TEXT_EXT = /\.(html?|js|mjs|css|json|md|txt|svg|vtt|srt)$/i;
@@ -70,6 +72,12 @@ const TOOLS = [
     description: 'Read this first. How to make a film with motion-kit: the steps (brief, key frames, animate, check, render, voice and sound), the page format, the animation helpers and the 3D studio, and the quality checks. Follow it.',
     inputSchema: { type: 'object', properties: {} },
     run: () => text(guideText().replace(/npx motion-kit (create|preview|check|stills|sheet|render|say|sound|verify)\b/g, (m, c) => `${m} (tool: ${{ create: 'new_film', preview: 'preview', check: 'check', stills: 'stills', sheet: 'stills', render: 'render', say: 'voice', sound: 'sound', verify: 'render' }[c]})`)),
+  },
+  {
+    name: 'parts',
+    description: 'Every reusable piece of motion-kit (motion, type, UI, 3D set pieces, footage, sound) and, with show, the working code where an example uses it. Use it to build what the person asked for from parts, not by copying a template.',
+    inputSchema: { type: 'object', properties: { search: { type: 'string' }, show: { type: 'string', description: 'A part name, e.g. "orbit"' } } },
+    run: ({ search = '', show }) => text(show ? showPart(show) : listParts(search)),
   },
   {
     name: 'new_film',
@@ -299,6 +307,18 @@ const TOOLS = [
         extra = ` A 30 s film here: draft about ${est.draft} min, 1080p about ${est.standard} min, 4K about ${est.master} min (one worker; more workers are faster).`;
       }
       return text(`${d.hw.cpu}, ${d.hw.ramGB} GB RAM, ${d.hw.gpus.map((g) => g.name).join('; ') || 'no GPU found'}. Tier: ${d.tier.label} (${d.tier.note}).${extra}`);
+    },
+  },
+  {
+    name: 'listen',
+    description: 'Measure the finished mix, since you cannot hear it: loudness, how far the music sits under the voice, effects louder than the voice, whether every word still comes through (the mix is transcribed and compared with the words said), clicks where voice pieces join, near silence.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, video: { type: 'string', default: 'out/film-sound.mp4' }, footage: { type: 'string', description: 'e.g. film/footage, for its words and voice' } }, required: ['film'] },
+    run: async ({ film, video = 'out/film-sound.mp4', footage }) => {
+      const dir = existingFilm(film);
+      const fd = footage ? inside(dir, footage) : null;
+      const fm = fd && fs.existsSync(path.join(fd, 'footage.json')) ? JSON.parse(fs.readFileSync(path.join(fd, 'footage.json'), 'utf8')) : null;
+      const r = await listen(inside(dir, video), { words: fd && fs.existsSync(path.join(fd, 'words.json')) ? path.join(fd, 'words.json') : null, voice: fd && fs.existsSync(path.join(fd, 'audio.wav')) ? path.join(fd, 'audio.wav') : null, pieces: fm?.pieces || null });
+      return text(formatListen(r));
     },
   },
   {

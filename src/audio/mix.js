@@ -101,7 +101,7 @@ export async function synthMusic(out, { duration = 30, bpm = 100, root = 220, mo
  * The music ducks under the voice; effects sit where the picture moves. Writes `out` (the full mix)
  * and, when stemOut is given, the effects alone from 00:00 with silence between them.
  */
-export async function mixSoundtrack({ voice, music, cues = [], duration, out, stemOut, musicGain = -14, duck = true, workDir }) {
+export async function mixSoundtrack({ voice, music, cues = [], duration, out, stemOut, musicOut = null, musicGain = -14, duck = true, workDir }) {
   const dir = workDir || path.join(path.dirname(path.resolve(out)), '.mk-sfx');
   fs.mkdirSync(dir, { recursive: true });
   const inputs = [];
@@ -151,8 +151,10 @@ export async function mixSoundtrack({ voice, music, cues = [], duration, out, st
   if (music) {
     const k = add(music);
     filters.push(`[${k}:a]aformat=channel_layouts=stereo,volume=${musicGain}dB,${base}[mu0]`);
-    if (voiceBus && duck) filters.push('[mu0][vokey]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[mu]');
-    else filters.push('[mu0]anull[mu]');
+    if (voiceBus && duck) filters.push(`[mu0][vokey]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350${musicOut ? '[mu1]' : '[mu]'}`);
+    else filters.push(`[mu0]anull${musicOut ? '[mu1]' : '[mu]'}`);
+    // the music as heard in the mix (after its gain and the ducking), for `listen` to measure
+    if (musicOut) filters.push('[mu1]asplit=2[mu][mustem]');
     musicBus = '[mu]';
   }
   const buses = [voiceBus, musicBus, fxBus].filter(Boolean);
@@ -160,6 +162,7 @@ export async function mixSoundtrack({ voice, music, cues = [], duration, out, st
   filters.push(`${buses.join('')}amix=inputs=${buses.length}:normalize=0:dropout_transition=0,alimiter=limit=0.89:level=disabled[mix]`);
   const args = ['-v', 'error', '-y', ...inputs, '-filter_complex', filters.join(';'), '-map', '[mix]', '-ar', '48000', '-c:a', 'pcm_s24le', path.resolve(out)];
   if (fxBus && stemOut) args.push('-map', '[fxstem]', '-ar', '48000', '-c:a', 'pcm_s24le', path.resolve(stemOut));
+  if (musicBus && musicOut) args.push('-map', '[mustem]', '-ar', '48000', '-c:a', 'pcm_s16le', path.resolve(musicOut));
   await must(args);
   return { out: path.resolve(out), stem: stemOut ? path.resolve(stemOut) : null };
 }

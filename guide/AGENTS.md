@@ -154,6 +154,14 @@ Choose objects that mean the topic (failure: a seal with a cross; code: blocks w
 
 **Checks:** run `check` (it catches collisions and stale states), then look at every shot at its start, mid-motion and settled: no text clipped, no caption over the face, no object over the key word, no empty first frame, no rectangular halos, no dark fringe where hair crosses text.
 
+## Their own idea: build from parts
+
+Most requests match no template. Do not force one. Run `npx @nayaverse/motion-kit parts` (MCP: the `parts` tool) to see every reusable piece, and `parts --show <name>` for its import line and the working code where an example uses it. Compose the film from parts (`/mk/parts/index.js`: `bigWords`, `kicker`, `glassChip`, `cursorPress`, `shots`, `orbit`, `slamDrop`, `dropStack`, `launch`; plus the core motion and the studio and world objects), with your own layout, timing and colours. Copy a few lines from an example when a part needs adapting; never copy a whole template's look.
+
+## Sound: measure it, since you cannot hear it
+
+`sound --music synth` scores the film in code, fitted to its cuts and `riser` cues, and keeps the words clear on its own (it measures the voice against everything else and re-mixes if needed). Then run `npx @nayaverse/motion-kit listen out/film-sound.mp4 --footage film/footage` (MCP: `listen`) and fix every WARN: loudness, music under the voice, masked speech, effects louder than the voice, clicks at joins. Still ask the person for one listen at low volume.
+
 ## 7. Deliver
 
 The final MP4 (with sound), the page (they can scrub it in the preview), and a short note: what happens when, what is a placeholder (the music bed made in code is), and what to change for a second version.

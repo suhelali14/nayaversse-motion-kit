@@ -18,6 +18,8 @@ import { runMcp } from '../src/mcp/server.js';
 import { prepareFootage } from '../src/footage/prepare.js';
 import { transcribe } from '../src/audio/transcribe.js';
 import { matte } from '../src/footage/matte.js';
+import { listParts, showPart } from '../src/parts/catalog.js';
+import { listen, formatListen } from '../src/qc/listen.js';
 import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +42,7 @@ const json = (o) => console.log(JSON.stringify(o, null, 2));
 const HELP = `motion-kit <command>
 
 Start here
+  parts [--search word] [--show name] every reusable piece (motion, type, UI, 3D, footage), with working code
   create <folder> [--template name]   a new film folder that any AI assistant can work in (templates: motion-kit templates)
   preview <page.html> [--open]        the film in your browser with a timeline; reloads when you save
   check <page.html> [--json]          mistakes in plain words, with the fix for each
@@ -66,6 +69,8 @@ Make and render
   stills <page.html> --at 1,2.5,4 [--out dir] [--preset master]
   sheet  <page.html> [--out sheet.jpg] [--step 0.5]
   verify <film.mp4>                   size, fps, frames, colour tags, black/frozen frames, loudness
+  listen <film-sound.mp4> [--words words.json] [--voice voice.wav] [--footage film/footage] [--lang en]
+                                      the mix, measured: music under the voice, loud effects, every word clear, clicks
   say    "text" --out voice.wav [--lang hi] [--voice name] [--engines edge,system]
   voices                              which speech engines work here
   sfx    <kind> --out file.wav        a sound effect made in code: ${sfxKinds.join(', ')}
@@ -138,9 +143,10 @@ try {
   } else if (cmd === 'sound') {
     const r = await addSound({
       film: args._[0], cues: args.cues || null, voice: args.voice || null, voiceLines: args['voice-lines'] || null,
-      music: args.music || null, mood: args.mood || 'warm', bpm: +(args.bpm || 100), lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5), out: args.out || null,
+      music: args.music || null, mood: args.mood || 'warm', bpm: args.bpm ? +args.bpm : null, lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5), out: args.out || null,
     });
     console.log(`${r.out}  ${r.cues} cues, ${r.lufs} LUFS, true peak ${r.truePeak} dBTP (mix: ${path.basename(r.mix)}, effects only: ${path.basename(r.stem)})`);
+    if (r.levelled) console.log(`Words kept clear: the voice stood ${r.levelled.before} dB above the music and effects, now ${r.levelled.after} dB (music at ${r.levelled.musicGain.toFixed(1)} dB, effects that land on words turned down).`);
   } else if (cmd === 'create') {
     const dir = args._[0];
     if (!dir) throw new Error(`create needs a folder name: motion-kit create my-film [--template ${Object.keys(TEMPLATES).join('|')}]`);
@@ -161,6 +167,19 @@ try {
       grade: args.grade || 'warm', clean: Boolean(args.clean), log: (s) => console.log(s),
     });
     console.log(`${path.resolve(args.out)}  ${m.frames} frames (${m.duration} s at ${m.fps} fps, ${m.width}x${m.height})${m.hdr ? ', HDR tone-mapped' : ''}${m.audio ? ', sound in audio.wav' : ''}`);
+  } else if (cmd === 'listen') {
+    if (!args._[0]) throw new Error('listen needs a film with sound: motion-kit listen out/film-sound.mp4');
+    const fdir = typeof args.footage === 'string' ? args.footage : null;
+    const fm = fdir && fs.existsSync(path.join(fdir, 'footage.json')) ? JSON.parse(fs.readFileSync(path.join(fdir, 'footage.json'), 'utf8')) : null;
+    const r = await listen(args._[0], {
+      words: args.words || (fdir && fs.existsSync(path.join(fdir, 'words.json')) ? path.join(fdir, 'words.json') : null),
+      voice: args.voice || (fdir && fs.existsSync(path.join(fdir, 'audio.wav')) ? path.join(fdir, 'audio.wav') : null),
+      pieces: fm?.pieces || null, lang: args.lang || null,
+    });
+    console.log(formatListen(r));
+    if (!r.ok) process.exitCode = 1;
+  } else if (cmd === 'parts') {
+    console.log(args.show ? showPart(args.show) : listParts(typeof args.search === 'string' ? args.search : ''));
   } else if (cmd === 'matte') {
     if (!args._[0]) throw new Error('matte needs prepared footage: motion-kit matte film/footage');
     const r = await matte(args._[0], { prior: args.prior || 'auto', box: typeof args.box === 'string' ? args.box.split(',').map(Number) : null, log: (s) => process.stdout.write(`\r${s}   `) });
