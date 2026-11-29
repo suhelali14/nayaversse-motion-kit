@@ -1,0 +1,162 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Personal intro · motion-kit sample</title>
+<!--
+  A 9:16 intro for one person, 8 s, made only of code: a freelancer's profile as a reel. The person
+  ("Ananya Kapoor"), her work and every detail are invented for the sample.
+
+  Beats
+   0.0  a glossy ceramic avatar tile rises and turns to face us on a heavy spring (whoosh at its fastest)
+   0.6  PORTFOLIO 2026 tightens its spacing as it fades in
+   0.9  her name rises letter by letter; her role follows word by word
+   2.0  three skill chips pop in around the tile, one after another (pop each)
+   3.0  three portfolio cards fan out from behind the tile into depth (swish each)
+   5.0  "Say hello" pops in; a cursor comes in on a curve and presses it (click), a ripple,
+        and it turns green: "Sent" with a tick (chime)
+-->
+<style>
+  @font-face { font-family: Inter; src: url(/mk-fonts/inter.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #f3efe8; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: radial-gradient(85% 55% at 50% 45%, #fbf8f3 0%, #f1ebe2 60%, #e6ddd0 100%); }
+  #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+  #ov { position: absolute; inset: 0; pointer-events: none; font-family: Inter, sans-serif; color: #1d1a16; }
+  #grain { position: absolute; inset: 0; opacity: 0.045; mix-blend-mode: overlay; pointer-events: none; }
+  .kicker { position: absolute; left: 0; right: 0; top: 250px; text-align: center; font: 600 28px Inter, sans-serif; color: #3b5bdb; white-space: nowrap; }
+  .name { position: absolute; left: 0; right: 0; top: 300px; text-align: center; font: 800 104px Jakarta, sans-serif; letter-spacing: -0.04em; white-space: nowrap; }
+  .role { position: absolute; left: 0; right: 0; top: 430px; text-align: center; font: 500 40px Inter, sans-serif; color: #5c554c; white-space: nowrap; }
+  .chip { position: absolute; left: 0; top: 0; padding: 13px 22px; border-radius: 999px; background: rgba(255,255,255,0.78); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.95);
+          box-shadow: 0 18px 36px -20px rgba(60,40,20,0.45); font: 600 25px Inter, sans-serif; white-space: nowrap; display: flex; align-items: center; gap: 10px; }
+  .chip i { width: 14px; height: 14px; border-radius: 50%; display: block; }
+  .cta { position: absolute; left: 50%; top: 1340px; width: 420px; height: 104px; margin-left: -210px; border-radius: 52px; display: flex; align-items: center; justify-content: center; gap: 14px;
+         font: 700 38px Inter, sans-serif; color: #fff; box-shadow: 0 24px 48px -24px rgba(30,40,120,0.6); }
+  .cursor { position: absolute; left: 0; top: 0; width: 44px; height: 44px; }
+  .ripple { position: absolute; left: 0; top: 0; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; border: 4px solid rgba(255,255,255,0.95); }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage"><canvas id="gl"></canvas><div id="ov"></div><div id="grain"></div></div>
+<script type="module">
+import { clamp, cue, defineScene, drift, ease, kf, lerp, pop, query, riseBlur, seg, split, spring, springs } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+
+const W = 1080, H = 1920, DUR = 8, ACCENT = '#3b5bdb';
+await Promise.all([document.fonts.load('800 104px Jakarta'), document.fonts.load('600 30px Inter'), document.fonts.load('800 120px Jakarta')]);
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, fov: 30, look: 'light', quality: query('quality', 'mid'), accent: ACCENT });
+const { scene, camera } = S;
+
+// the avatar: her initials on a glossy ceramic tile
+const mark = document.createElement('canvas'); mark.width = mark.height = 512;
+{ const m = mark.getContext('2d'); m.fillStyle = '#ffffff'; m.font = '800 230px Jakarta'; m.textAlign = 'center'; m.textBaseline = 'middle'; m.fillText('AK', 256, 270); }
+const avatar = S.tile(S.canvasTex(mark), ACCENT);
+avatar.scale.setScalar(0.78);
+scene.add(avatar);
+
+// three pieces of her work, each drawn in code on a card's face
+function face(draw) { const c = document.createElement('canvas'); c.width = 856; c.height = 540; const g = c.getContext('2d'); draw(g, c.width, c.height); return S.canvasTex(c); }
+const rr = (g, x, y, w, h, r, fill) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); };
+const works = [
+  face((g, w, h) => { // a dashboard
+    rr(g, 0, 0, w, h, 0, '#14161c'); rr(g, 40, 40, 230, 460, 22, '#1f2230');
+    [0.55, 0.8, 0.4, 0.95, 0.7, 0.6].forEach((k, i) => rr(g, 320 + i * 82, 470 - k * 330, 52, k * 330, 10, i === 3 ? '#7c9bff' : '#3a4157'));
+    g.fillStyle = '#ffffff'; g.font = '700 40px Inter'; g.fillText('Revenue', 70, 110); g.fillStyle = '#7c9bff'; g.font = '800 64px Jakarta'; g.fillText('+38%', 70, 200);
+  }),
+  face((g, w, h) => { // a mobile app
+    rr(g, 0, 0, w, h, 0, '#ffe8d6');
+    for (let i = 0; i < 3; i++) { rr(g, 70 + i * 250, 60, 210, 420, 34, '#ffffff'); rr(g, 95 + i * 250, 90, 160, 160, 24, ['#ff8a5c', '#5cc7a1', '#8f7cff'][i]); rr(g, 95 + i * 250, 280, 150, 24, 12, '#2a2420'); rr(g, 95 + i * 250, 322, 110, 18, 9, '#cdbfb2'); }
+  }),
+  face((g, w, h) => { // a poster
+    rr(g, 0, 0, w, h, 0, '#f4f1ea'); g.fillStyle = '#e4572e'; g.beginPath(); g.arc(640, 250, 190, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1d1a16'; g.font = '800 120px Jakarta'; g.fillText('SOFT', 60, 230); g.fillText('FORM', 60, 360); g.font = '600 30px Inter'; g.fillText('Type and colour study', 64, 450);
+  }),
+];
+const cards = works.map((tex) => { const c = S.card(tex); scene.add(c); return c; });
+
+// overlays
+const kicker = S.el('<div class="kicker">PORTFOLIO 2026</div>');
+const name = S.el('<div class="name">Ananya Kapoor</div>');
+const nameParts = split(name, { chars: true });
+const role = S.el('<div class="role">Product designer · Pune</div>');
+const roleParts = split(role);
+const chipDefs = [['UX research', '#ff8a5c', [-0.4, 0.26]], ['Design systems', '#5cc7a1', [0.4, 0.02]], ['Prototyping', '#8f7cff', [-0.4, -0.24]]];
+const chips = chipDefs.map(([label, colour]) => S.el(`<div class="chip"><i style="background:${colour}"></i>${label}</div>`));
+const cta = S.el('<div class="cta"><span class="lbl">Say hello</span></div>');
+const ctaLabel = cta.querySelector('.lbl');
+const tick = S.el('<svg width="0" height="0"></svg>');
+const cursor = S.el('<svg class="cursor" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.6L10 19z" fill="#1d1a16" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/></svg>');
+const ripple = S.el('<div class="ripple"></div>');
+void tick;
+
+const camZ = kf([[0, 4.9], [8, 4.4, ease.inOutSine]]);
+const T = { press: 6.2 };
+cue(0.35, 'whoosh', 'the tile at its fastest');
+chipDefs.forEach((_, i) => cue(2.0 + i * 0.22, 'pop', `chip ${i + 1}`));
+cards.forEach((_, i) => cue(3.0 + i * 0.3 + 0.15, 'swish', `card ${i + 1}`));
+cue(T.press, 'click', 'the press'); cue(T.press + 0.25, 'chime', 'sent');
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  samples: (t) => (t > 0.05 && t < 0.9 ? 4 : t > 2.95 && t < 4.2 ? 2 : 1),
+  frame(t) {
+    // the avatar rises and turns to face us, then floats
+    const rise = springs.heavy(t - 0.05);
+    const [dx, dy, dr] = drift(t, 1.4);
+    avatar.position.set(dx, lerp(-2.0, 0.22, rise) + dy, 0.2);
+    avatar.rotation.set(0.12 + dr * 0.4, lerp(-2.6, 0, spring(t - 0.05, 0.85, 0.7)) + Math.sin(t * 0.6) * 0.08, lerp(0.3, 0, rise));
+
+    // the cards fan out from behind the tile into depth, one after another
+    cards.forEach((c, i) => {
+      const k = spring(t - (3.0 + i * 0.3), 1.1, 0.62);
+      const side = i - 1;
+      c.position.set(lerp(0, side * 0.4, k) + dx * 0.5, lerp(0.15, -0.27 - Math.abs(side) * 0.04, k) + Math.sin(t * 0.8 + i) * 0.012, lerp(-0.4, -0.1 - Math.abs(side) * 0.25, k));
+      c.rotation.set(-0.12, lerp(0, -side * 0.42, k), lerp(0, -side * 0.08, k));
+      c.scale.setScalar(Math.max(0.0001, lerp(0.3, 0.55, clamp(k))));
+      c.visible = t > 2.95;
+    });
+    camera.position.set(Math.sin(t * 0.35) * 0.12, 0.02, camZ(t));
+    camera.lookAt(0, -0.05, 0);
+
+    const kk = ease.outExpo(seg(t, 0.6, 1.5));
+    Object.assign(kicker.style, { opacity: String(kk), letterSpacing: `${lerp(0.7, 0.3, kk).toFixed(3)}em`, filter: `blur(${((1 - kk) * 8).toFixed(1)}px)` });
+    riseBlur(nameParts, t, 0.9, { gap: 0.035, rise: 0.55, blur: 14 });
+    riseBlur(roleParts, t, 1.5, { gap: 0.07, rise: 0.4, blur: 10 });
+
+    // the chips sit around the tile, popping in and floating
+    chipDefs.forEach(([, , [ux, uy]], i) => {
+      const p = S.proj(avatar, [ux, uy, 0.1]);
+      const e = chips[i];
+      if (t < 2.0 + i * 0.22) { e.style.opacity = '0'; return; }
+      pop(e, t, 2.0 + i * 0.22, { base: `translate(${p[0].toFixed(1)}px, ${(p[1] + Math.sin(t * 1.3 + i * 2) * 7).toFixed(1)}px) translate(${ux < 0 ? '-100%' : '0'}, -50%)` });
+    });
+
+    // the button: pops in, a cursor presses it, it turns green with a tick
+    const cp = 5.0;
+    if (t < cp) cta.style.opacity = '0';
+    else {
+      const press = t > T.press && t < T.press + 0.16 ? 1 - 0.06 * Math.sin(((t - T.press) / 0.16) * Math.PI) : 1;
+      pop(cta, t, cp, { base: `scale(${press})` });
+      const sent = clamp((t - T.press - 0.05) / 0.25);
+      cta.style.background = sent > 0 ? `rgb(${Math.round(lerp(59, 31, sent))}, ${Math.round(lerp(91, 138, sent))}, ${Math.round(lerp(219, 84, sent))})` : ACCENT;
+      ctaLabel.innerHTML = t > T.press + 0.05 ? 'Sent <svg width="34" height="34" viewBox="0 0 24 24" style="vertical-align:-6px"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' : 'Say hello';
+    }
+    // the cursor comes in on a curve, a beat before it presses
+    const k = ease.outCubic(seg(t, 5.5, T.press - 0.08));
+    const bx = 540, by = 1392;
+    const x = lerp(bx + 300, bx + 20, k), y = lerp(by + 330, by + 12, k) - Math.sin(k * Math.PI) * 120;
+    const sq = t > T.press - 0.02 && t < T.press + 0.14 ? 0.88 : 1;
+    cursor.style.opacity = String(clamp((t - 5.5) / 0.2) * (1 - clamp((t - 7.2) / 0.3)));
+    cursor.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${sq})`;
+    const rk = seg(t, T.press, T.press + 0.6);
+    ripple.style.opacity = String(t > T.press ? 0.9 * (1 - rk) : 0);
+    ripple.style.transform = `translate(${(bx + 20).toFixed(1)}px, ${(by + 12).toFixed(1)}px) scale(${(1 + rk * 2.2).toFixed(3)})`;
+
+    S.grain(t);
+    S.render();
+  },
+});
+</script>
+</body>
+</html>

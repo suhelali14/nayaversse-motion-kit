@@ -7,8 +7,10 @@ export async function verify(file, { expect = {} } = {}) {
   const head = await run(['-i', file]);
   const s = head.stderr;
   const v = s.match(/Video: (\w+).*?, (\w+)\(([^)]*)\).*?, (\d+)x(\d+)/);
-  const fps = +(s.match(/([\d.]+) fps/) || [])[1] || null;
+  // the nominal rate (tbr); the average ("fps") is skewed when the container's duration is short
+  const fps = +(s.match(/Video:.*?([\d.]+) tbr/) || s.match(/Video:.*?([\d.]+) fps/) || [])[1] || null;
   const dur = s.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  const frames = await countFrames(file);
   const report = {
     file,
     codec: v?.[1] || null,
@@ -17,8 +19,9 @@ export async function verify(file, { expect = {} } = {}) {
     width: v ? +v[4] : null,
     height: v ? +v[5] : null,
     fps,
-    duration: dur ? +dur[1] * 3600 + +dur[2] * 60 + +dur[3] : null,
-    frames: await countFrames(file),
+    // the picture's length (frames / rate); the container's figure can be a few frames short
+    duration: frames && fps ? +(frames / fps).toFixed(3) : dur ? +dur[1] * 3600 + +dur[2] * 60 + +dur[3] : null,
+    frames,
     audio: /Audio:/.test(s),
     problems: [],
   };

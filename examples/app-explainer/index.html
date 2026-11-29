@@ -1,0 +1,209 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>App explainer · motion-kit sample</title>
+<!--
+  A 16:9 app explainer, 12 s, made only of code, with narration from a free voice: how a booking
+  app works, in three steps. The app ("Slotly"), the salon and every detail are invented.
+
+  Beats
+   0.0  dark studio; the phone glides in to a 3/4 angle (whoosh at its fastest, 0.45)
+   0.4  "Booked in two taps." rises word by word; the three steps fade in, dimmed
+   0.9  voice: "Pick a time that suits you."   step 1 lights up
+   2.4  a finger taps 4:30 PM: the slot fills, Continue wakes up (click)
+   4.6  voice: "Confirm in one tap."   step 2 lights up; the sheet springs up (swish)
+   6.2  the finger taps Confirm: it squishes and turns green, a check pops (click, chime)
+   8.3  voice: "And Slotly reminds you before you go."   step 3 lights up; the lock screen,
+        a reminder drops in, the phone gives a haptic wiggle (pop, tick)
+-->
+<style>
+  @font-face { font-family: Inter; src: url(/mk-fonts/inter.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #0b0b10; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: radial-gradient(70% 90% at 35% 50%, #1b1730 0%, #0d0c14 60%, #07070b 100%); }
+  #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  #ov { position: absolute; inset: 0; pointer-events: none; font-family: Inter, sans-serif; color: #f2f1f7; }
+  #grain { position: absolute; inset: 0; opacity: 0.07; mix-blend-mode: overlay; pointer-events: none; }
+  .title { position: absolute; left: 1040px; top: 250px; font: 800 82px Jakarta, sans-serif; letter-spacing: -0.04em; line-height: 1.05; white-space: nowrap; }
+  .title b { color: #a48bff; font-weight: 800; }
+  .step { position: absolute; left: 1044px; display: flex; align-items: center; gap: 26px; font: 600 40px Inter, sans-serif; white-space: nowrap; }
+  .step .n { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font: 700 30px Inter, sans-serif; border: 2px solid rgba(255,255,255,0.25); }
+  .touch { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(255,255,255,0.35); border: 2px solid rgba(255,255,255,0.9); }
+  .ripple { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.9); }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage"><canvas id="gl"></canvas><div id="ov"></div><div id="grain"></div></div>
+<script type="module">
+import { clamp, cue, defineScene, drift, ease, kf, lerp, query, riseBlur, seg, split, spring, springs } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+
+const W = 1920, H = 1080, DUR = 12, ACCENT = '#7c5cff';
+await Promise.all([document.fonts.load('800 82px Jakarta'), document.fonts.load('600 40px Inter'), document.fonts.load('800 30px Jakarta')]);
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, fov: 26, look: 'dark', quality: query('quality', 'mid'), accent: ACCENT });
+const { scene, camera } = S;
+const T = { tap1: 2.4, sheet: 4.6, tap2: 6.2, lock: 8.3, note: 8.6 };
+
+// ---- the app, drawn in code ----
+const SW = 390, SH = 844, SS = 2;
+const sc = document.createElement('canvas'); sc.width = SW * SS; sc.height = SH * SS;
+const g = sc.getContext('2d'); g.scale(SS, SS);
+const screenTex = S.canvasTex(sc);
+const rr = (x, y, w, h, r, fill) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); };
+const text = (s, x, y, font, colour, align = 'left') => { g.font = font; g.fillStyle = colour; g.textAlign = align; g.fillText(s, x, y); g.textAlign = 'left'; };
+const check = (x, y, s, colour, k = 1) => { g.save(); g.beginPath(); g.moveTo(x - s * 0.45, y); g.lineTo(x - s * 0.1, y + s * 0.35); g.lineTo(x + s * 0.5, y - s * 0.35); g.strokeStyle = colour; g.lineWidth = s * 0.16; g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash([s * 2, s * 2]); g.lineDashOffset = s * 2 * (1 - k); g.stroke(); g.restore(); };
+const SLOTS = ['10:00 AM', '11:30 AM', '1:00 PM', '2:30 PM', '4:30 PM', '5:00 PM', '6:30 PM', '7:00 PM'];
+const TAKEN = new Set([1, 3, 6]);
+const PICK = 4;
+const slotXY = (i) => [26 + (i % 2) * 175, 236 + Math.floor(i / 2) * 82];
+function drawScreen(t) {
+  g.clearRect(0, 0, SW, SH);
+  if (t < T.lock) {
+    rr(0, 0, SW, SH, 0, '#f6f5fb');
+    text('9:41', 34, 34, '600 15px Inter', '#16151c');
+    rr(SW / 2 - 58, 12, 116, 34, 17, '#050608');
+    text('Slotly', 26, 104, '800 30px Jakarta', '#16151c');
+    text('Glow Salon · Haircut · Today', 26, 130, '500 15px Inter', '#6d6a7c');
+    text('Pick a time', 26, 200, '700 19px Inter', '#16151c');
+    const picked = t >= T.tap1;
+    SLOTS.forEach((s, i) => {
+      const [x, y] = slotXY(i);
+      const on = picked && i === PICK;
+      const k = on ? springs.snappy(t - T.tap1) : 0;
+      const press = i === PICK && t > T.tap1 - 0.02 && t < T.tap1 + 0.14 ? 0.94 : 1;
+      g.save(); g.translate(x + 80, y + 30); g.scale(press, press); g.translate(-(x + 80), -(y + 30));
+      rr(x, y, 160, 60, 16, TAKEN.has(i) ? '#ecebf2' : on ? `rgba(124,92,255,${0.25 + 0.75 * clamp(k)})` : '#ffffff');
+      text(s, x + 80, y + 37, '600 18px Inter', TAKEN.has(i) ? '#b4b1c2' : on && k > 0.5 ? '#ffffff' : '#16151c', 'center');
+      g.restore();
+    });
+    rr(26, 760, SW - 52, 60, 30, picked ? ACCENT : '#d9d6e6');
+    text('Continue', SW / 2, 797, '700 19px Inter', '#ffffff', 'center');
+    // the confirm sheet springs up over the list
+    if (t >= T.sheet) {
+      // a soft spring, and blur in proportion to speed (as a camera would), so the text never strobes
+      const sheetAt = (tt) => lerp(SH, 382, clamp(springs.soft(tt - T.sheet), 0, 1.2));
+      const y0 = sheetAt(t);
+      const mb = Math.min(5, Math.abs(y0 - sheetAt(t - 0.01)) / 0.01 / 600);
+      g.fillStyle = `rgba(10,8,20,${0.35 * clamp((t - T.sheet) / 0.3)})`; g.fillRect(0, 0, SW, SH);
+      g.save(); if (mb > 0.3) g.filter = `blur(${mb.toFixed(2)}px)`;
+      rr(0, y0, SW, SH - 382 + 40, 28, '#ffffff');
+      rr(SW / 2 - 24, y0 + 12, 48, 5, 3, '#d9d6e6');
+      const booked = t >= T.tap2 + 0.05;
+      if (!booked) {
+        text('Haircut with Meera', 28, y0 + 70, '800 24px Jakarta', '#16151c');
+        text('Today · 4:30 PM · 45 min', 28, y0 + 100, '500 16px Inter', '#6d6a7c');
+        [['Glow Salon', 'Baner Road'], ['Pay at the salon', 'No card needed'], ['Reminder', '20 minutes before']].forEach(([a, b], i) => {
+          rr(28, y0 + 132 + i * 72, SW - 56, 60, 16, '#f6f5fb');
+          text(a, 48, y0 + 159 + i * 72, '600 16px Inter', '#16151c'); text(b, 48, y0 + 180 + i * 72, '500 14px Inter', '#6d6a7c');
+        });
+      } else {
+        const pk = springs.ui(t - T.tap2 - 0.05);
+        g.beginPath(); g.arc(SW / 2, y0 + 150, 52 * clamp(pk, 0, 1.15), 0, Math.PI * 2); g.fillStyle = '#1f8a54'; g.fill();
+        check(SW / 2, y0 + 150, 50, '#ffffff', clamp((t - T.tap2 - 0.2) / 0.3));
+        text('You’re booked', SW / 2, y0 + 250, '800 26px Jakarta', '#16151c', 'center');
+        text('Today at 4:30 PM with Meera', SW / 2, y0 + 280, '500 16px Inter', '#6d6a7c', 'center');
+      }
+      const press = t > T.tap2 - 0.02 && t < T.tap2 + 0.15 ? 0.95 : 1;
+      g.save(); g.translate(SW / 2, y0 + 386); g.scale(press, press); g.translate(-SW / 2, -(y0 + 386));
+      rr(28, y0 + 356, SW - 56, 60, 30, booked ? '#1f8a54' : '#16151c');
+      text(booked ? 'Done' : 'Confirm booking', SW / 2, y0 + 393, '700 19px Inter', '#ffffff', 'center');
+      g.restore();
+      g.restore(); // the sheet's blur
+    }
+  } else {
+    // the lock screen, and the reminder dropping in
+    const gr = g.createLinearGradient(0, 0, 0, SH); gr.addColorStop(0, '#2a1f5c'); gr.addColorStop(1, '#0f0c1f');
+    g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
+    rr(SW / 2 - 58, 12, 116, 34, 17, '#050608');
+    text('Today, 4:10', SW / 2, 120, '600 17px Inter', 'rgba(255,255,255,0.75)', 'center');
+    text('4:10', SW / 2, 210, '700 84px Jakarta', '#ffffff', 'center');
+    [[78, 770], [SW - 78, 770]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,0.16)'; g.fill(); });
+    rr(SW / 2 - 70, SH - 16, 140, 5, 3, 'rgba(255,255,255,0.8)');
+    if (t >= T.note) {
+      const k = springs.ui(t - T.note);
+      const y = lerp(-120, 262, clamp(k, 0, 1.2));
+      rr(16, y, SW - 32, 96, 24, 'rgba(255,255,255,0.92)');
+      const ik = springs.ui(t - T.note - 0.12);
+      rr(32, y + 20, 56 * clamp(ik, 0, 1.1), 56 * clamp(ik, 0, 1.1), 14, ACCENT);
+      if (ik > 0.6) text('S', 60, y + 58, '800 30px Jakarta', '#ffffff', 'center');
+      text('Slotly · now', 104, y + 38, '600 14px Inter', '#6d6a7c');
+      g.globalAlpha = clamp((t - T.note - 0.2) / 0.3);
+      text('Haircut at 4:30 PM', 104, y + 62, '700 17px Inter', '#16151c');
+      text('Leave in 5 minutes · Glow Salon', 104, y + 84, '500 14px Inter', '#6d6a7c');
+      g.globalAlpha = 1;
+    }
+  }
+  screenTex.needsUpdate = true;
+}
+
+const phone = S.phone(screenTex);
+phone.scale.setScalar(1.35);
+scene.add(phone);
+
+// ---- overlays ----
+const title = S.el('<div class="title">Booked in<br><b>two taps.</b></div>');
+const titleParts = split(title);
+const STEPS = ['Pick a time', 'Confirm in one tap', 'Get reminded'];
+const steps = STEPS.map((s, i) => S.el(`<div class="step" style="top:${520 + i * 110}px"><span class="n">${i + 1}</span><span>${s}</span></div>`));
+const touch = S.el('<div class="touch"></div>');
+const ripple = S.el('<div class="ripple"></div>');
+
+const camZ = kf([[0, 6.4], [12, 5.9, ease.inOutSine]]);
+cue(0.45, 'whoosh', 'the phone glides in'); cue(T.tap1, 'click', 'the slot'); cue(T.sheet + 0.15, 'swish', 'the sheet');
+cue(T.tap2, 'click', 'confirm'); cue(T.tap2 + 0.25, 'chime', 'booked'); cue(T.note + 0.1, 'pop', 'the reminder'); cue(T.note + 0.15, 'tick', 'the haptic wiggle');
+
+// the finger: in on a curve to a point on the screen, a press and a ripple
+function finger(t, tTap, u, v) {
+  const p = S.proj(phone, phone.userData.at(u, v));
+  const k = ease.outCubic(seg(t, tTap - 0.55, tTap - 0.05));
+  const x = lerp(p[0] + 240, p[0], k), y = lerp(p[1] + 170, p[1], k) - Math.sin(k * Math.PI) * 70;
+  const sq = t > tTap - 0.02 && t < tTap + 0.15 ? 0.8 : 1;
+  return { o: clamp((t - (tTap - 0.55)) / 0.2) * (1 - clamp((t - tTap - 0.35) / 0.25)), x, y, sq, p, r: seg(t, tTap, tTap + 0.6) };
+}
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  samples: (t) => (t > 0.05 && t < 1.1 ? 4 : t > T.sheet && t < T.sheet + 0.45 ? 4 : 1),
+  frame(t) {
+    drawScreen(t);
+    const enter = springs.heavy(t - 0.05);
+    const [dx, dy, dr] = drift(t, 1.1);
+    // a haptic wiggle when the reminder lands
+    const u = t - T.note - 0.12;
+    const wiggle = u > 0 && u < 0.4 ? 0.035 * Math.exp(-7 * u) * Math.sin(2 * Math.PI * 16 * u) : 0;
+    phone.position.set(lerp(-3.6, -0.78, enter) + dx, -0.02 + dy, 0);
+    phone.rotation.set(0.03 + dr * 0.3, lerp(1.2, 0.34, spring(t - 0.05, 0.9, 0.72)) + Math.sin(t * 0.4) * 0.03, wiggle);
+    camera.position.set(Math.sin(t * 0.25) * 0.15, 0.1, camZ(t));
+    camera.lookAt(0.2, 0, 0);
+
+    riseBlur(titleParts, t, 0.4, { gap: 0.07 });
+    const active = t >= T.lock ? 2 : t >= T.sheet ? 1 : t >= 0.9 ? 0 : -1;
+    steps.forEach((e, i) => {
+      const inK = ease.outExpo(seg(t, 0.8 + i * 0.1, 1.6 + i * 0.1));
+      const on = i === active ? spring(t - [0.9, T.sheet, T.lock][i], 2.2, 0.6) : 0;
+      e.style.opacity = String(inK * (i === active ? 1 : 0.38));
+      e.style.transform = `translateX(${((1 - inK) * 30 + clamp(on) * 12).toFixed(1)}px)`;
+      const n = e.firstChild;
+      n.style.background = i === active ? ACCENT : 'transparent';
+      n.style.borderColor = i === active ? ACCENT : 'rgba(255,255,255,0.25)';
+    });
+
+    // two taps: the slot, then Confirm (the sheet's y follows its spring)
+    const [x0, y0] = slotXY(PICK);
+    const sheetY = lerp(SH, 382, clamp(springs.soft(t - T.sheet), 0, 1.2));
+    const f = t < 4 ? finger(t, T.tap1, (x0 + 80) / SW, (y0 + 30) / SH) : finger(t, T.tap2, 0.5, (sheetY + 386) / SH);
+    touch.style.opacity = String(f.o);
+    touch.style.transform = `translate(${f.x.toFixed(1)}px, ${f.y.toFixed(1)}px) scale(${f.sq})`;
+    const tapT = t < 4 ? T.tap1 : T.tap2;
+    ripple.style.opacity = String(t > tapT ? 0.85 * (1 - f.r) : 0);
+    ripple.style.transform = `translate(${f.p[0].toFixed(1)}px, ${f.p[1].toFixed(1)}px) scale(${(1 + f.r * 1.8).toFixed(3)})`;
+
+    S.grain(t);
+    S.render();
+  },
+});
+</script>
+</body>
+</html>

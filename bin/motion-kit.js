@@ -8,8 +8,8 @@ import { doctor, estimate } from '../src/doctor/doctor.js';
 import { PRESETS, renderSheet, renderStills, renderVideo } from '../src/render/render.js';
 import { verify } from '../src/qc/verify.js';
 import { availableEngines, engines, speak } from '../src/audio/tts.js';
-import { measure, mixSoundtrack, normalize, sfxKinds, synthMusic, synthSfx } from '../src/audio/mix.js';
-import { durationOf, ffmpegPath, must } from '../src/render/ffmpeg.js';
+import { measure, mixSoundtrack, muxSound, normalize, sfxKinds, synthMusic, synthSfx } from '../src/audio/mix.js';
+import { ffmpegPath, filmLength, must } from '../src/render/ffmpeg.js';
 import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -117,7 +117,7 @@ try {
     const base = film.replace(/\.mp4$/i, '');
     const cuesFile = args.cues || `${base}.cues.json`;
     const cues = fs.existsSync(cuesFile) ? JSON.parse(fs.readFileSync(cuesFile, 'utf8')) : [];
-    const duration = await durationOf(film);
+    const { seconds: duration } = await filmLength(film); // the picture's length, not the container's
     const mix = `${base}.mix.wav`;
     // --music synth: a music bed made in code (--mood warm|dark, --bpm 100)
     let music = args.music;
@@ -130,7 +130,7 @@ try {
     const norm = `${base}.mix-norm.wav`;
     const m = await normalize(mix, norm, { lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5) });
     const out = path.resolve(args.out || `${base}-sound.mp4`);
-    await must(['-v', 'error', '-y', '-i', film, '-i', norm, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', out]);
+    await muxSound(film, norm, out);
     fs.renameSync(norm, mix);
     console.log(`${out}  ${cues.length} cues, ${m.lufs} LUFS, true peak ${m.truePeak} dBTP (mix: ${path.basename(mix)}, effects only: ${path.basename(base)}.effects-only.wav)`);
   } else if (cmd === 'ffmpeg') {

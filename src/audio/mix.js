@@ -1,7 +1,7 @@
 // Loudness, mixing and code-made sound effects.
 import fs from 'node:fs';
 import path from 'node:path';
-import { must, run } from '../render/ffmpeg.js';
+import { countFrames, filmLength, must, run } from '../render/ffmpeg.js';
 
 /** Integrated loudness (LUFS), true peak (dBTP) and range of an audio or video file. */
 export async function measure(file) {
@@ -162,4 +162,17 @@ export async function mixSoundtrack({ voice, music, cues = [], duration, out, st
   if (fxBus && stemOut) args.push('-map', '[fxstem]', '-ar', '48000', '-c:a', 'pcm_s24le', path.resolve(stemOut));
   await must(args);
   return { out: path.resolve(out), stem: stemOut ? path.resolve(stemOut) : null };
+}
+
+/**
+ * Puts a soundtrack on a film without touching the picture. Every frame is kept: the sound is padded
+ * or cut to the picture's exact length (never `-shortest`, which cuts the picture to the sound).
+ */
+export async function muxSound(film, audio, out, { bitrate = '256k' } = {}) {
+  const { frames, seconds } = await filmLength(film);
+  await must(['-v', 'error', '-y', '-i', film, '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy',
+    '-af', 'apad', '-c:a', 'aac', '-b:a', bitrate, '-t', seconds.toFixed(3), '-movflags', '+faststart', out]);
+  const got = await countFrames(out);
+  if (got !== frames) throw new Error(`${out} has ${got} frames; the film has ${frames}`);
+  return { frames, seconds };
 }

@@ -110,6 +110,20 @@ export function countFrames(file) {
 }
 
 /** Duration in seconds, from ffmpeg's header line, or 0. */
+/**
+ * A film's true length: its frames and its nominal frame rate. Use this, not the container's duration,
+ * for anything that must match the picture: with B-frames, a joined file reports a duration a few
+ * frames short of what it holds.
+ */
+export async function filmLength(file) {
+  const r = await run(['-i', file]);
+  const m = r.stderr.match(/Video:.*?([\d.]+) tbr/) || r.stderr.match(/Video:.*?([\d.]+) fps/);
+  const fps = m ? +m[1] : null;
+  const frames = await countFrames(file);
+  return { frames, fps, seconds: fps ? frames / fps : 0 };
+}
+
+/** The container's duration in seconds (for audio files; for a film's picture use filmLength). */
 export async function durationOf(file) {
   const r = await run(['-i', file]);
   const m = r.stderr.match(/Duration: (\d+):(\d+):([\d.]+)/);
