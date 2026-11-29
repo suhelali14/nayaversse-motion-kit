@@ -27,10 +27,10 @@
   #ov { position: absolute; inset: 0; pointer-events: none; font-family: Inter, sans-serif; color: #f4f5f7; }
   #grain { position: absolute; inset: 0; opacity: 0.07; mix-blend-mode: overlay; pointer-events: none; }
   .shaft { position: absolute; top: -200px; width: 260px; height: 1500px; transform-origin: 50% 0; background: linear-gradient(180deg, rgba(255,170,110,0.16), rgba(255,170,110,0)); filter: blur(30px); }
-  .kicker { position: absolute; left: 0; right: 0; top: 300px; text-align: center; font: 600 30px Inter, sans-serif; color: #ff9a4d; white-space: nowrap; }
-  .num { position: absolute; left: 0; right: 0; top: 350px; text-align: center; font: 800 236px Jakarta, sans-serif; letter-spacing: -0.05em; line-height: 1; white-space: nowrap; text-shadow: 0 0 60px rgba(255,140,70,0.25); }
-  .word { position: absolute; left: 0; right: 0; top: 610px; text-align: center; font: 700 64px Jakarta, sans-serif; letter-spacing: 0.08em; white-space: nowrap; color: #e9eaee; }
-  .more { position: absolute; left: 0; right: 0; top: 1420px; text-align: center; font: 800 210px Jakarta, sans-serif; letter-spacing: -0.04em; line-height: 1; white-space: nowrap; color: #ff7a1a; }
+  .kicker { position: absolute; left: 0; right: 0; top: 250px; text-align: center; font: 600 30px Inter, sans-serif; color: #ff9a4d; white-space: nowrap; }
+  .num { position: absolute; left: 0; right: 0; top: 300px; text-align: center; font: 800 220px Jakarta, sans-serif; letter-spacing: -0.05em; line-height: 1; white-space: nowrap; text-shadow: 0 0 60px rgba(255,140,70,0.25); }
+  .word { position: absolute; left: 0; right: 0; top: 548px; text-align: center; font: 700 64px Jakarta, sans-serif; letter-spacing: 0.08em; white-space: nowrap; color: #e9eaee; }
+  .more { position: absolute; left: 0; right: 0; top: 1300px; text-align: center; font: 800 190px Jakarta, sans-serif; letter-spacing: -0.04em; line-height: 1; white-space: nowrap; color: #ff7a1a; }
 </style>
 <script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
 </head>
@@ -49,13 +49,13 @@ await Promise.all([document.fonts.load('800 236px Jakarta'), document.fonts.load
 const S = await makeStudio({ W, H, dpr: devicePixelRatio, fov: 30, look: 'dark', quality: query('quality', 'mid'), accent: ACCENT });
 const { THREE, scene, camera } = S;
 
-const orb = S.orb(0.5, ACCENT);
+const orb = S.orb(0.3, ACCENT);
 scene.add(orb);
-const ring = S.ring(0.82, 0.014);
+const ring = S.ring(0.46, 0.009);
 scene.add(ring);
-const ring2 = S.ring(1.02, 0.006, Math.PI * 1.35);
+const ring2 = S.ring(0.56, 0.004, Math.PI * 1.2);
 scene.add(ring2);
-const stars = Array.from({ length: 5 }, () => { const s = S.star(0.12); scene.add(s); return s; });
+const stars = Array.from({ length: 5 }, () => { const s = S.star(0.075); scene.add(s); return s; });
 
 // dust: stable points drawn on a 2D canvas, a few big soft out-of-focus specks among them
 const fx = document.getElementById('fx');
@@ -96,22 +96,24 @@ defineScene({
     // the orb: up out of the dark, its core flashing as the number lands
     const appear = ease.outCubic(seg(t, 0, 1.0));
     const [dx, dy] = drift(t, 2);
-    orb.position.set(dx, 0.05 + dy + lerp(-0.4, 0, appear), 0);
+    orb.position.set(dx * 0.5, 0.06 + dy * 0.5 + lerp(-0.3, 0, appear), 0);
     orb.scale.setScalar(lerp(0.7, 1, spring(t, 1.1, 0.7)));
     const flash = Math.exp(-Math.max(0, t - 1.55) * 3) * (t > 1.55 ? 1 : 0);
     orb.userData.glow(clamp(0.25 + 0.75 * flash + 0.1 * Math.sin(t * 2)));
-    // the rings spring open from flat, then keep turning
+    // the rings spring open from flat to one shared tilt, then turn about their own axis
     const open = spring(t - 0.4, 1.0, 0.6);
-    ring.rotation.set(lerp(Math.PI / 2, 1.2, open), t * 0.5, 0.3);
+    ring.rotation.set(lerp(Math.PI / 2, 1.18, open), 0, 0.32);
+    ring.rotateZ(t * 0.6);
     ring.position.copy(orb.position);
-    ring2.rotation.set(lerp(Math.PI / 2, 1.45, open), -t * 0.35, -0.5);
+    ring2.rotation.set(lerp(Math.PI / 2, 1.22, open), 0, 0.26);
+    ring2.rotateZ(-t * 0.4);
     ring2.position.copy(orb.position);
     // five stars spring in on an arc under the orb and turn gold one after another
     stars.forEach((s, i) => {
       const t0 = 3.0 + i * 0.16;
       const k = spring(t - t0, 2.2, 0.45);
-      const a = Math.PI * (1.15 + (i / 4) * 0.7);
-      s.position.set(orb.position.x + Math.cos(a) * 1.05, orb.position.y - 0.55 + Math.sin(a) * 0.25 - (1 - clamp(k)) * 0.4, 0.3);
+      const a = Math.PI * (1.22 + (i / 4) * 0.56);
+      s.position.set(orb.position.x + Math.cos(a) * 0.5, orb.position.y - 0.1 + Math.sin(a) * 0.16 - (1 - clamp(k)) * 0.3, 0.3);
       s.scale.setScalar(Math.max(0.0001, k));
       s.rotation.set(0.2, (1 - clamp(k)) * 3 + Math.sin(t + i) * 0.2, 0);
       s.userData.tint(clamp((t - t0 - 0.15) / 0.3));
@@ -126,7 +128,7 @@ defineScene({
     odometer(num, t, 1.15);
     riseBlur(wordParts, t, 2.0, { gap: 0.04, rise: 0.6, blur: 12 });
     slam(moreParts, t, 4.6);
-    if (t > 5.2) sheen(more, t, 5.25, { base: ACCENT, hi: '#ffe0c2' });
+    if (t > 5.2) sheen(moreParts, t, 5.25, { container: more, base: ACCENT, hi: '#ffe0c2' });
     S.grain(t);
     S.render();
   },

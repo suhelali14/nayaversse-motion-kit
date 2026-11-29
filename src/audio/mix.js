@@ -61,6 +61,33 @@ export async function synthSfx(kind, out, { duration } = {}) {
 export const sfxKinds = Object.keys(SFX);
 
 /**
+ * A soft music bed made in code: a four-chord pad that breathes with each bar, a quiet kick on the
+ * beat and a light hat between, low-passed and warm. Deterministic: the same film, the same music.
+ * key: the root in Hz (220 = A). Writes a 48 kHz stereo WAV of `duration` seconds.
+ */
+export async function synthMusic(out, { duration = 30, bpm = 100, root = 220, mood = 'warm' } = {}) {
+  const beat = 60 / bpm;
+  const bar = beat * 4;
+  // I - V - vi - IV in semitones from the root (major), or i - VI - III - VII (minor) for 'dark'
+  const prog = mood === 'dark' ? [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]] : [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]];
+  const f = (semi) => (root * Math.pow(2, semi / 12)).toFixed(3);
+  const B = bar.toFixed(4), b = beat.toFixed(4);
+  const m = `mod(t,${(bar * 4).toFixed(4)})`;
+  const pick = (i) => `if(lt(${m},${B}),${f(prog[0][i])},if(lt(${m},${(2 * bar).toFixed(4)}),${f(prog[1][i])},if(lt(${m},${(3 * bar).toFixed(4)}),${f(prog[2][i])},${f(prog[3][i])})))`;
+  // each bar swells in and out, which also hides the chord changes
+  const env = `pow(sin(PI*mod(t,${B})/${B}),0.6)`;
+  const pad = [0, 1, 2].map((i) => `(sin(2*PI*${pick(i)}*t)+0.3*sin(4*PI*${pick(i)}*t))`).join('+');
+  const kick = `0.55*sin(2*PI*52*mod(t,${b}))*exp(-mod(t,${b})*9)`;
+  const hat = `0.05*(random(0)-0.5)*exp(-mod(t+${(beat / 2).toFixed(4)},${b})*70)`;
+  const fadeOut = Math.max(0, duration - 1.5);
+  // commas inside an expression must be escaped, or ffmpeg reads them as the end of an option
+  const expr = `0.11*${env}*(${pad})+${kick}+${hat}`.replace(/,/g, '\\,');
+  await must(['-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc=${expr}:d=${duration}:s=48000`,
+    '-af', `lowpass=f=3200,afade=t=in:d=1.2,afade=t=out:st=${fadeOut}:d=1.5,aecho=0.6:0.5:120|240:0.25|0.15,pan=stereo|c0=c0|c1=c0,aformat=sample_fmts=s16`, out]);
+  return out;
+}
+
+/**
  * Mixes a soundtrack. voice and music are files; cues: [{ t, file?, kind?, gain=0 dB, pan=0 (-1..1) }].
  * The music ducks under the voice; effects sit where the picture moves. Writes `out` (the full mix)
  * and, when stemOut is given, the effects alone from 00:00 with silence between them.

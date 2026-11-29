@@ -111,12 +111,24 @@ export function odometer(el, t, t0, { gap = 0.07, f = 1.6, z = 0.6 } = {}) {
   });
 }
 
-/** A light sheen sweeping across an element after it lands (uses a background-clip text gradient). */
-export function sheen(el, t, t0, { dur = 0.9, base = '#f4f5f7', hi = '#ffffff' } = {}) {
+/**
+ * A light sheen sweeping across type after it lands. target: an element, or the parts from split()
+ * (then pass { container } so the sweep runs across the whole line). Each part paints its own slice
+ * of one gradient: a text gradient on a parent does not paint through letters with their own transforms.
+ */
+export function sheen(target, t, t0, { dur = 0.9, base = '#f4f5f7', hi = '#ffffff', container = null } = {}) {
+  const parts = target instanceof Element ? [target] : [...target];
+  if (!parts.length) return;
   const k = ease.inOutSine(seg(t, t0, t0 + dur));
   const x = lerp(-30, 130, k);
-  set(el, {
-    backgroundImage: `linear-gradient(100deg, ${base} ${x - 18}%, ${hi} ${x}%, ${base} ${x + 18}%)`,
-    webkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-  });
+  const box = (container || (parts.length > 1 ? parts[0].parentElement : parts[0])).getBoundingClientRect();
+  const image = `linear-gradient(100deg, ${base} ${(x - 18).toFixed(2)}%, ${hi} ${x.toFixed(2)}%, ${base} ${(x + 18).toFixed(2)}%)`;
+  for (const p of parts) {
+    const r = p.getBoundingClientRect();
+    set(p, {
+      backgroundImage: image, backgroundSize: `${box.width.toFixed(1)}px ${box.height.toFixed(1)}px`, backgroundRepeat: 'no-repeat',
+      backgroundPosition: `${(box.left - r.left).toFixed(1)}px ${(box.top - r.top).toFixed(1)}px`,
+      webkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+    });
+  }
 }

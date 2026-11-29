@@ -21,7 +21,9 @@ function fontMounts() {
   const out = [];
   for (const [name, pkg] of [['inter', '@fontsource-variable/inter'], ['jakarta', '@fontsource-variable/plus-jakarta-sans']]) {
     try {
-      const dir = path.join(path.dirname(require.resolve(`${pkg}/package.json`)), 'files');
+      const root = pkgDir(pkg);
+      if (!root) continue;
+      const dir = path.join(root, 'files');
       const file = fs.readdirSync(dir).find((f) => /-latin-wght-normal\.woff2$/.test(f));
       if (file) out.push([`/mk-fonts/${name}.woff2`, path.join(dir, file)]);
     } catch { /* not installed */ }
@@ -29,8 +31,22 @@ function fontMounts() {
   return out;
 }
 
+/** A package's folder, even when its package.json is not exported (three.js). */
+function pkgDir(name) {
+  try { return path.dirname(require.resolve(`${name}/package.json`)); } catch { /* not exported */ }
+  try {
+    let d = path.dirname(require.resolve(name));
+    while (d !== path.dirname(d)) {
+      const pj = path.join(d, 'package.json');
+      if (fs.existsSync(pj) && JSON.parse(fs.readFileSync(pj, 'utf8')).name === name) return d;
+      d = path.dirname(d);
+    }
+  } catch { /* not installed */ }
+  return null;
+}
+
 function threeDir() {
-  try { return path.dirname(require.resolve('three/package.json')); } catch { return null; }
+  return pkgDir('three');
 }
 
 /** mounts: { '/fonts/': '/abs/dir/' } extra folders to serve. */
@@ -69,6 +85,7 @@ export function serve(root, { mounts = {}, port = 0 } = {}) {
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
     const { port: p } = server.address();
-    resolve({ url: `http://127.0.0.1:${p}`, close: () => new Promise((r) => server.close(r)) });
+    // keep-alive connections would hold close() open: drop them first
+    resolve({ url: `http://127.0.0.1:${p}`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }) });
   }));
 }

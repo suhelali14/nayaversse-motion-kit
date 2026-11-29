@@ -27,7 +27,7 @@
   .head { position: absolute; left: 150px; top: 352px; font-family: Jakarta, sans-serif; font-weight: 700; font-size: 104px; letter-spacing: -0.04em; line-height: 1.02; color: #16181d; white-space: nowrap; }
   .head b { color: #c93a17; font-weight: 700; }
   .chip { position: absolute; padding: 18px 28px 18px 22px; border-radius: 999px; background: rgba(255,255,255,0.74); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.95);
-          box-shadow: 0 22px 44px -22px rgba(22,24,29,0.45); font: 600 26px Inter, sans-serif; color: #16181d; white-space: nowrap; transform-origin: 0 50%; display: flex; gap: 14px; align-items: center; }
+          box-shadow: 0 22px 44px -22px rgba(22,24,29,0.45); font: 600 26px Inter, sans-serif; color: #16181d; white-space: nowrap; transform-origin: 100% 50%; display: flex; gap: 14px; align-items: center; }
   .chip .stars { color: #f09a00; letter-spacing: 0.06em; }
   .touch { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; background: rgba(255,255,255,0.5); border: 2px solid rgba(255,255,255,0.95); box-shadow: 0 8px 22px rgba(0,0,0,0.2); }
   .ripple { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.95); }
@@ -114,7 +114,7 @@ const tag = S.el('<div class="tag">Made with <b>@nayaversse/motion-kit</b></div>
 const tagParts = split(tag);
 
 // the camera: a slow push and a little orbit, always moving
-const camZ = kf([[0, 5.3], [8, 4.55, ease.inOutSine]]);
+const camZ = kf([[0, 6.0], [8, 5.25, ease.inOutSine]]);
 const camX = kf([[0, -0.25], [8, 0.18, ease.inOutSine]]);
 
 cue(0.15, 'whoosh', 'the phone rises'); cue(1.8, 'pop', 'the review chip'); cue(T.count + 1.5, 'tick', 'the count lands');
@@ -133,12 +133,12 @@ defineScene({
     shadow.userData.under(phone, FLOOR, clamp(phone.position.y - FLOOR - 1.0));
     shadow.material.opacity *= clamp(rise * 1.4);
     camera.position.set(camX(t), 0.18, camZ(t));
-    camera.lookAt(0.35, 0.05, 0);
+    camera.lookAt(0.35, -0.02, 0);
 
     riseBlur(headParts, t, 0.6, { tOut: 7.35 });
-    // the chip rides beside the phone's top corner, popping in and floating
-    const cp = S.proj(phone, phone.userData.at(1.02, 0.14));
-    if (t >= 1.8) pop(chip, t, 1.8, { base: `translate(${cp[0].toFixed(1)}px, ${(cp[1] + Math.sin(t * 1.4) * 6).toFixed(1)}px)` });
+    // the chip rides beside the phone's left edge, between the headline and the phone, popping in and floating
+    const cp = S.proj(phone, phone.userData.at(-0.06, 0.74));
+    if (t >= 1.8) pop(chip, t, 1.8, { base: `translate(${cp[0].toFixed(1)}px, ${(cp[1] + Math.sin(t * 1.4) * 6).toFixed(1)}px) translateX(-100%)` });
     else chip.style.opacity = '0';
     chip.style.left = '0px'; chip.style.top = '0px';
     if (t > 7.3) chip.style.opacity = String(1 - clamp((t - 7.3) / 0.3));

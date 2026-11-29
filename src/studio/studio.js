@@ -107,8 +107,10 @@ export async function makeStudio({ W, H, dpr = window.devicePixelRatio || 1, fov
     titanium: new THREE.MeshPhysicalMaterial({ color: 0xb8b9bd, metalness: 1, roughness: 0.34, clearcoat: 0.4, clearcoatRoughness: 0.25 }),
     chrome: new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 1, roughness: 0.06 }),
     blackGlass: new THREE.MeshPhysicalMaterial({ color: 0x050608, metalness: 0, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03 }),
-    frosted: new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.32, transmission: 1, thickness: 0.4, ior: 1.45, transparent: true }),
-    glass: new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.02, transmission: 1, thickness: 0.6, ior: 1.5, transparent: true }),
+    // Glass as reflection over see-through, not refraction: refraction reads the canvas behind it, which
+    // is transparent here, and turns milky; reflections and a clear coat look the same on every GPU.
+    frosted: new THREE.MeshPhysicalMaterial({ color: 0xf3f5f8, metalness: 0, roughness: 0.35, transparent: true, opacity: 0.55, envMapIntensity: 1.4, clearcoat: 0.6 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.2, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.6, depthWrite: false }),
     pearl: new THREE.MeshPhysicalMaterial({ color: 0xf4f1ee, roughness: 0.18, iridescence: 1, iridescenceIOR: 1.3, iridescenceThicknessRange: [120, 480], clearcoat: 1 }),
     pvc: new THREE.MeshPhysicalMaterial({ color: 0xf2f0ec, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.18 }),
     ceramic: (color = accent) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08, sheen: 0.3 }),
@@ -180,14 +182,25 @@ export async function makeStudio({ W, H, dpr = window.devicePixelRatio || 1, fov
     return m;
   }
 
-  /** A glass orb with a soft glow inside (glow 0..1 by userData.glow(k)). */
+  /** A glass orb with a lit, glowing core and a soft halo (glow 0..1 by userData.glow(k)). */
+  const haloTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d'); const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c);
+  })();
   function orb(radius = 0.4, glow = accent) {
     const g = new THREE.Group();
-    g.add(new THREE.Mesh(new THREE.SphereGeometry(radius, q.sphere, q.sphere / 2), M.glass));
-    const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(glow), transparent: true, opacity: 0.6, toneMapped: false });
-    const core = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.38, 32, 16), coreMat);
+    const color = new THREE.Color(glow);
+    const coreMat = new THREE.MeshPhysicalMaterial({ color, emissive: color, emissiveIntensity: 0.6, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.42, q.sphere, q.sphere / 2), coreMat);
     g.add(core);
-    g.userData.glow = (k) => { coreMat.opacity = 0.2 + 0.7 * k; core.scale.setScalar(0.85 + 0.3 * k); };
+    const haloMat = new THREE.SpriteMaterial({ map: haloTex, color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const halo = new THREE.Sprite(haloMat);
+    halo.scale.setScalar(radius * 2.6);
+    g.add(halo);
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(radius, q.sphere, q.sphere / 2), M.glass));
+    g.userData.glow = (k) => { coreMat.emissiveIntensity = 0.35 + 1.2 * k; haloMat.opacity = 0.25 + 0.6 * k; halo.scale.setScalar(radius * (2.3 + 0.8 * k)); core.scale.setScalar(0.92 + 0.12 * k); };
     return g;
   }
 

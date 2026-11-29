@@ -7,7 +7,8 @@ import { doctor, estimate } from '../src/doctor/doctor.js';
 import { PRESETS, renderSheet, renderStills, renderVideo } from '../src/render/render.js';
 import { verify } from '../src/qc/verify.js';
 import { availableEngines, engines, speak } from '../src/audio/tts.js';
-import { measure, normalize, sfxKinds, synthSfx } from '../src/audio/mix.js';
+import { measure, mixSoundtrack, normalize, sfxKinds, synthMusic, synthSfx } from '../src/audio/mix.js';
+import { durationOf, must } from '../src/render/ffmpeg.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const [cmd, ...rest] = process.argv.slice(2);
@@ -34,7 +35,13 @@ const HELP = `motion-kit <command>
   voices                              which speech engines work here
   sfx    <kind> --out file.wav        a sound effect made in code: ${sfxKinds.join(', ')}
   loudness <file> [--normalize out.wav] [--lufs -16] [--tp -1.5]
+  sound  <film.mp4> [--cues film.cues.json] [--voice vo.wav] [--music m.wav|synth] [--mood warm|dark] [--out film-sound.mp4] [--lufs -16]
+                                      effects on the film's cues (made in code), under the voice and music,
+                                      normalised, put on the film; also writes the mix and an effects-only stem
 `;
+
+/** Default levels for code-made effects, set by ear against a voice (dB). */
+const CUE_GAIN = { whoosh: -9, swish: -12, click: -11, tick: -15, pop: -11, impact: -7, riser: -11, chime: -9, typing: -16 };
 
 const queryOf = (s) => Object.fromEntries((typeof s === 'string' ? s.split(',') : []).filter(Boolean).map((kv) => kv.split('=')));
 
@@ -54,7 +61,7 @@ try {
       const bench = path.join(HERE, '..', 'examples', 'product-film', 'index.html');
       const t0 = Date.now();
       const out = path.join(process.cwd(), '.mk-bench.mp4');
-      const r = await renderVideo({ page: bench, out, preset: 'standard', gl: args.gl || tier.gl, to: 2, workers: 1, verify: false, fresh: true, log: () => {} });
+      const r = await renderVideo({ page: bench, out, preset: 'standard', gl: args.gl || tier.gl, to: 2, workers: 1, verify: false, fresh: true, progress: false, log: () => {} });
       fs.rmSync(out, { force: true });
       const spf = (Date.now() - t0) / 1000 / r.frames;
       const est = estimate({ secPerFrame1080: spf, seconds: 30, workers: 1 });
@@ -92,6 +99,26 @@ try {
     console.log(`${r.wav} (${r.engine}), ${r.words.length} words${r.words[0]?.estimated ? ' (times estimated)' : ''}`);
   } else if (cmd === 'sfx') {
     console.log(await synthSfx(args._[0], args.out || `${args._[0]}.wav`, { duration: args.duration ? +args.duration : undefined }));
+  } else if (cmd === 'sound') {
+    const film = path.resolve(args._[0]);
+    const base = film.replace(/\.mp4$/i, '');
+    const cuesFile = args.cues || `${base}.cues.json`;
+    const cues = fs.existsSync(cuesFile) ? JSON.parse(fs.readFileSync(cuesFile, 'utf8')) : [];
+    const duration = await durationOf(film);
+    const mix = `${base}.mix.wav`;
+    // --music synth: a music bed made in code (--mood warm|dark, --bpm 100)
+    let music = args.music;
+    if (music === 'synth') music = await synthMusic(`${base}.music.wav`, { duration, bpm: +(args.bpm || 100), mood: args.mood || 'warm' });
+    await mixSoundtrack({
+      voice: args.voice, music, musicGain: args.voice ? -14 : -4, duration, out: mix, stemOut: `${base}.effects-only.wav`,
+      cues: cues.filter((c) => sfxKinds.includes(c.kind)).map((c) => ({ t: c.t, kind: c.kind, gain: (CUE_GAIN[c.kind] ?? -12) + (c.gain || 0) })),
+    });
+    const norm = `${base}.mix-norm.wav`;
+    const m = await normalize(mix, norm, { lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5) });
+    const out = path.resolve(args.out || `${base}-sound.mp4`);
+    await must(['-v', 'error', '-y', '-i', film, '-i', norm, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', out]);
+    fs.renameSync(norm, mix);
+    console.log(`${out}  ${cues.length} cues, ${m.lufs} LUFS, true peak ${m.truePeak} dBTP (mix: ${path.basename(mix)}, effects only: ${path.basename(base)}.effects-only.wav)`);
   } else if (cmd === 'loudness') {
     if (args.normalize) json(await normalize(args._[0], args.normalize, { lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5) }));
     else json(await measure(args._[0]));

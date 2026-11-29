@@ -114,6 +114,9 @@ export async function renderVideo(opts) {
     // what the page is, and how many shutter samples each frame wants
     const probe = await openScene(browser, url, { width: 1920, height: 1080, scale: 0.25 });
     const info = await sceneInfo(probe);
+    // the film's sound cues, beside the video, for the sound pass
+    const cues = await probe.evaluate(() => (typeof window.SCENE.cues === 'function' ? window.SCENE.cues() : [])).catch(() => []);
+    if (Array.isArray(cues) && cues.length) fs.writeFileSync(out.replace(/\.mp4$/i, '') + '.cues.json', JSON.stringify(cues, null, 1));
     await probe.close();
     // a page that does not declare its size (an older film) gets it from the options
     info.width ||= opts.width; info.height ||= opts.height; info.fps ||= opts.fps;
@@ -144,6 +147,7 @@ export async function renderVideo(opts) {
     const tStart = Date.now();
     let fresh = 0;
     const progress = () => {
+      if (opts.progress === false) return;
       const el = (Date.now() - tStart) / 1000;
       const eta = fresh ? (el / fresh) * (total - done) : 0;
       process.stdout.write(`\r${done}/${total} frames  ${el.toFixed(0)} s${fresh ? `  about ${(eta / 60).toFixed(1)} min left` : ''}    `);
