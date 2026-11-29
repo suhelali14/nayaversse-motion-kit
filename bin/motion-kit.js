@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // motion-kit: render films made of code, the same on every machine.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { doctor, estimate } from '../src/doctor/doctor.js';
@@ -60,9 +61,10 @@ try {
     if (args.bench) {
       const bench = path.join(HERE, '..', 'examples', 'product-film', 'index.html');
       const t0 = Date.now();
-      const out = path.join(process.cwd(), '.mk-bench.mp4');
+      const out = path.join(os.tmpdir(), `mk-bench-${process.pid}.mp4`);
       const r = await renderVideo({ page: bench, out, preset: 'standard', gl: args.gl || tier.gl, to: 2, workers: 1, verify: false, fresh: true, progress: false, log: () => {} });
       fs.rmSync(out, { force: true });
+      fs.rmSync(out.replace(/\.mp4$/, '.cues.json'), { force: true });
       const spf = (Date.now() - t0) / 1000 / r.frames;
       const est = estimate({ secPerFrame1080: spf, seconds: 30, workers: 1 });
       console.log(`Bench     ${spf.toFixed(2)} s per 1080p frame (${args.gl || tier.gl} GL)`);
