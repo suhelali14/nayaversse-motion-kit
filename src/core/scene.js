@@ -17,10 +17,8 @@ export function defineScene({ width, height, duration, fps = 30, frame, samples 
   if (typeof frame !== 'function') throw new Error('defineScene needs frame(t)');
   const scene = {
     width, height, duration, fps, meta,
-    frame: (t) => {
-      frame(Math.max(0, Math.min(duration, t)));
-      return true;
-    },
+    // frame(t) may return a Promise (an image or video frame to load first): the renderer awaits it
+    frame: (t) => frame(Math.max(0, Math.min(duration, t))),
     samples: (t) => Math.max(1, Math.round(samples(t))),
     cues: () => cues.slice().sort((a, b) => a.t - b.t),
   };

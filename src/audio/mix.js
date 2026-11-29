@@ -61,6 +61,13 @@ export async function synthSfx(kind, out, { duration } = {}) {
 export const sfxKinds = Object.keys(SFX);
 
 /**
+ * Where each made-in-code sound's meaningful part is, in seconds from its start: a cue marks the
+ * moment (the fastest point of a move, the reveal, the landing), and the sound is placed so that
+ * part falls on it. A whoosh swells to its peak; a riser builds up to its end.
+ */
+export const SFX_PEAK = { whoosh: 0.3, swish: 0.12, click: 0, tick: 0, pop: 0.01, impact: 0, riser: 1.2, chime: 0, typing: 0 };
+
+/**
  * A soft music bed made in code: a four-chord pad that breathes with each bar, a quiet kick on the
  * beat and a light hat between, low-passed and warm. Deterministic: the same film, the same music.
  * key: the root in Hz (220 = A). Writes a 48 kHz stereo WAV of `duration` seconds.
@@ -88,7 +95,9 @@ export async function synthMusic(out, { duration = 30, bpm = 100, root = 220, mo
 }
 
 /**
- * Mixes a soundtrack. voice and music are files; cues: [{ t, file?, kind?, gain=0 dB, pan=0 (-1..1) }].
+ * Mixes a soundtrack. voice: a file, or voice lines [{ file, t }] placed on the timeline. music: a
+ * file. cues: [{ t, file?, kind?, gain=0 dB, pan=0 (-1..1), peak? }]: t is the moment the sound must
+ * land on; a made-in-code kind is shifted by its SFX_PEAK, a file by its own peak (seconds, default 0).
  * The music ducks under the voice; effects sit where the picture moves. Writes `out` (the full mix)
  * and, when stemOut is given, the effects alone from 00:00 with silence between them.
  */
@@ -104,9 +113,12 @@ export async function mixSoundtrack({ voice, music, cues = [], duration, out, st
     const file = c.file || path.join(dir, `${c.kind}.wav`);
     if (!c.file && !fs.existsSync(file)) await synthSfx(c.kind, file);
     const k = add(file);
-    const ms = Math.max(0, Math.round(c.t * 1000));
+    // the sound starts early by its peak, so the meaningful part lands on the cue; before 00:00 it is trimmed
+    const start = c.t - (c.peak ?? (c.file ? 0 : SFX_PEAK[c.kind] ?? 0));
+    const trim = start < 0 ? `atrim=start=${(-start).toFixed(3)},asetpts=PTS-STARTPTS,` : '';
+    const ms = Math.max(0, Math.round(start * 1000));
     const pan = Math.max(-1, Math.min(1, c.pan || 0));
-    filters.push(`[${k}:a]aformat=channel_layouts=mono,volume=${c.gain || 0}dB,pan=stereo|c0=${(1 - Math.max(0, pan)).toFixed(3)}*c0|c1=${(1 + Math.min(0, pan)).toFixed(3)}*c0,adelay=${ms}|${ms}[fx${i}]`);
+    filters.push(`[${k}:a]aformat=channel_layouts=mono,${trim}volume=${c.gain || 0}dB,pan=stereo|c0=${(1 - Math.max(0, pan)).toFixed(3)}*c0|c1=${(1 + Math.min(0, pan)).toFixed(3)}*c0,adelay=${ms}|${ms}[fx${i}]`);
     fxLabels.push(`[fx${i}]`);
   }
   const base = `atrim=0:${duration},apad=whole_dur=${duration}`;
@@ -117,7 +129,18 @@ export async function mixSoundtrack({ voice, music, cues = [], duration, out, st
     fxBus = '[fx]';
   }
   let voiceBus = null;
-  if (voice) {
+  if (voice && Array.isArray(voice) && voice.length) {
+    // voice lines, each at its own time, joined into one voice track
+    const labels = voice.map((line, j) => {
+      const k = add(line.file);
+      const ms = Math.max(0, Math.round(line.t * 1000));
+      filters.push(`[${k}:a]aformat=channel_layouts=stereo,adelay=${ms}|${ms}[vl${j}]`);
+      return `[vl${j}]`;
+    });
+    filters.push(`${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,${base}[vo0]`);
+    filters.push(music && duck ? '[vo0]asplit=2[vo][vokey]' : '[vo0]anull[vo]');
+    voiceBus = '[vo]';
+  } else if (voice && !Array.isArray(voice)) {
     const k = add(voice);
     filters.push(`[${k}:a]aformat=channel_layouts=stereo,${base}[vo0]`);
     // a second copy of the voice keys the music's ducking

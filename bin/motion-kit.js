@@ -9,16 +9,22 @@ import { PRESETS, renderSheet, renderStills, renderVideo } from '../src/render/r
 import { verify } from '../src/qc/verify.js';
 import { availableEngines, engines, speak } from '../src/audio/tts.js';
 import { measure, mixSoundtrack, normalize, sfxKinds, synthMusic, synthSfx } from '../src/audio/mix.js';
-import { durationOf, must } from '../src/render/ffmpeg.js';
+import { durationOf, ffmpegPath, must } from '../src/render/ffmpeg.js';
+import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const [cmd, ...rest] = process.argv.slice(2);
 const args = { _: [] };
+// flags that never take a value, so `render --fresh film.html` keeps film.html as the page
+const FLAGS = new Set(['fresh', 'hw', 'keep-parts', 'no-verify', 'bench', 'json', 'help']);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
+  if (a.startsWith('--') && FLAGS.has(a.slice(2))) { args[a.slice(2)] = true; continue; }
   if (a.startsWith('--')) {
-    const [k, v] = a.slice(2).split('=');
-    args[k] = v ?? (rest[i + 1] && !rest[i + 1].startsWith('--') ? rest[++i] : true);
+    // --key=value (the value may itself contain "="), --key value, or a bare --flag
+    const eq = a.indexOf('=');
+    const k = eq > 0 ? a.slice(2, eq) : a.slice(2);
+    args[k] = eq > 0 ? a.slice(eq + 1) : rest[i + 1] && !rest[i + 1].startsWith('--') ? rest[++i] : true;
   } else args._.push(a);
 }
 const json = (o) => console.log(JSON.stringify(o, null, 2));
@@ -27,7 +33,9 @@ const HELP = `motion-kit <command>
 
   doctor [--bench]                    this machine, its tier, and how long renders take here
   render <page.html> [--out film.mp4] [--preset draft|standard|master] [--gl software|gpu] [--hw]
-         [--workers N] [--from s] [--to s] [--audio track.wav] [--fresh] [--no-verify] [--query k=v,k=v]
+         [--workers N] [--from s --to s (a separate clip: give it its own --out)] [--audio track.wav]
+         [--fresh] [--keep-parts (keep the chunks, to redo one later)] [--no-verify (skip the per-chunk self-check)]
+         [--query k=v,k=v]
          [--size 1080x1920 --fps 30 for pages that do not declare them] [--mount /url/=C:/dir/,/f.woff2=C:/f.woff2]
   stills <page.html> --at 1,2.5,4 [--out dir] [--preset master]
   sheet  <page.html> [--out sheet.jpg] [--step 0.5]
@@ -36,7 +44,9 @@ const HELP = `motion-kit <command>
   voices                              which speech engines work here
   sfx    <kind> --out file.wav        a sound effect made in code: ${sfxKinds.join(', ')}
   loudness <file> [--normalize out.wav] [--lufs -16] [--tp -1.5]
-  sound  <film.mp4> [--cues film.cues.json] [--voice vo.wav] [--music m.wav|synth] [--mood warm|dark] [--out film-sound.mp4] [--lufs -16]
+  ffmpeg <args...>                    the bundled ffmpeg (crops, muxes, frame grabs), so nothing needs to be on the PATH
+  sound  <film.mp4> [--cues film.cues.json] [--voice vo.wav | --voice-lines lines.json] [--music m.wav|synth] [--mood warm|dark]
+         [--out film-sound.mp4] [--lufs -16]   (lines.json: [{ "file": "vo/a1.wav", "t": 0.3 }, ...])
                                       effects on the film's cues (made in code), under the voice and music,
                                       normalised, put on the film; also writes the mix and an effects-only stem
 `;
@@ -57,12 +67,13 @@ try {
     console.log(`ffmpeg    ${d.ffmpeg || 'NOT FOUND: install ffmpeg or set MOTION_KIT_FFMPEG'}`);
     console.log(`Encoder   ${d.hardwareEncoder ? `${d.hardwareEncoder} works (use --hw)` : 'x264 on the CPU (no working hardware encoder)'}`);
     console.log(`Tier      ${tier.label}: ${tier.note}`);
-    console.log(`Defaults  --preset ${tier.preset} --gl ${tier.gl}${tier.hw ? ' --hw' : ''}`);
+    console.log(`Defaults  --preset ${tier.preset} --gl ${tier.gl}${tier.hw ? ' --hw' : ''}${tier.workers ? ` --workers ${tier.workers}` : ''}`);
     if (args.bench) {
       const bench = path.join(HERE, '..', 'examples', 'product-film', 'index.html');
       const t0 = Date.now();
       const out = path.join(os.tmpdir(), `mk-bench-${process.pid}.mp4`);
-      const r = await renderVideo({ page: bench, out, preset: 'standard', gl: args.gl || tier.gl, to: 2, workers: 1, verify: false, fresh: true, progress: false, log: () => {} });
+      // a stretch with one sample a frame, long enough that the browser's start-up hardly counts
+      const r = await renderVideo({ page: bench, out, preset: 'standard', gl: args.gl || tier.gl, from: 1.4, to: 4.6, workers: 1, verify: false, fresh: true, progress: false, log: () => {} });
       fs.rmSync(out, { force: true });
       fs.rmSync(out.replace(/\.mp4$/, '.cues.json'), { force: true });
       const spf = (Date.now() - t0) / 1000 / r.frames;
@@ -82,8 +93,8 @@ try {
       mounts: Object.fromEntries((typeof args.mount === 'string' ? args.mount.split(',') : []).filter(Boolean).map((m) => { const i = m.indexOf('='); return [m.slice(0, i), m.slice(i + 1)]; })),
       audio: args.audio, fresh: Boolean(args.fresh), verify: !args['no-verify'], query: queryOf(args.query), keepParts: Boolean(args['keep-parts']),
     });
-    const v = await verify(r.file);
-    if (v.problems.length) console.log(`Check: ${v.problems.join('; ')}`); else console.log('Check: passed');
+    const v = r.check || (await verify(r.file));
+    if (v.problems?.length) console.log(`Check: ${v.problems.join('; ')}`); else console.log('Check: passed');
   } else if (cmd === 'stills') {
     const files = await renderStills({ page: args._[0], times: String(args.at || '1').split(',').map(Number), outDir: args.out || 'stills', preset: args.preset || 'master', gl: args.gl || 'software', query: queryOf(args.query) });
     files.forEach((f) => console.log(f));
@@ -111,8 +122,9 @@ try {
     // --music synth: a music bed made in code (--mood warm|dark, --bpm 100)
     let music = args.music;
     if (music === 'synth') music = await synthMusic(`${base}.music.wav`, { duration, bpm: +(args.bpm || 100), mood: args.mood || 'warm' });
+    const voice = args['voice-lines'] ? JSON.parse(fs.readFileSync(args['voice-lines'], 'utf8')).map((l) => ({ file: path.resolve(path.dirname(path.resolve(args['voice-lines'])), l.file), t: +l.t })) : args.voice;
     await mixSoundtrack({
-      voice: args.voice, music, musicGain: args.voice ? -14 : -4, duration, out: mix, stemOut: `${base}.effects-only.wav`,
+      voice, music, musicGain: voice ? -14 : -4, duration, out: mix, stemOut: `${base}.effects-only.wav`,
       cues: cues.filter((c) => sfxKinds.includes(c.kind)).map((c) => ({ t: c.t, kind: c.kind, gain: (CUE_GAIN[c.kind] ?? -12) + (c.gain || 0) })),
     });
     const norm = `${base}.mix-norm.wav`;
@@ -121,6 +133,9 @@ try {
     await must(['-v', 'error', '-y', '-i', film, '-i', norm, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', out]);
     fs.renameSync(norm, mix);
     console.log(`${out}  ${cues.length} cues, ${m.lufs} LUFS, true peak ${m.truePeak} dBTP (mix: ${path.basename(mix)}, effects only: ${path.basename(base)}.effects-only.wav)`);
+  } else if (cmd === 'ffmpeg') {
+    const r = spawnSync(ffmpegPath(), process.argv.slice(3), { stdio: 'inherit' });
+    process.exitCode = r.status ?? 1;
   } else if (cmd === 'loudness') {
     if (args.normalize) json(await normalize(args._[0], args.normalize, { lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5) }));
     else json(await measure(args._[0]));

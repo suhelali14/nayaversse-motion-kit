@@ -60,10 +60,10 @@ export function tierFor(hw) {
   const vram = best?.vramGB || 0;
   const strongGpu = best && (best.vendor === 'nvidia' || best.vendor === 'apple' || best.vendor === 'amd') && vram >= 6;
   if (hw.ramGB < 7.5 || hw.cores < 4) {
-    return { tier: 'lite', label: 'Lite', preset: 'standard', gl: 'software', hw: false, quality: 'low', note: 'Renders at 1080p with light effects. Use draft to check timing first.' };
+    return { tier: 'lite', label: 'Lite', preset: 'standard', gl: 'software', hw: false, workers: 1, quality: 'low', note: 'Renders at 1080p with light effects, one worker. Use draft to check timing first.' };
   }
   if (hw.ramGB >= 30 && vram >= 12) {
-    return { tier: 'studio', label: 'Studio', preset: 'master', gl: 'gpu', hw: true, quality: 'high', note: '4K masters with full motion blur and every effect.' };
+    return { tier: 'studio', label: 'Studio', preset: 'master', gl: 'gpu', hw: true, quality: 'high', note: 'The same 4K masters as Creator, rendered faster with more workers.' };
   }
   if (hw.ramGB >= 15 && strongGpu) {
     return { tier: 'creator', label: 'Creator', preset: 'master', gl: 'gpu', hw: true, quality: 'high', note: '4K masters, drawn and encoded on the GPU. Drop to gl software if the machine overheats or shuts down under load.' };

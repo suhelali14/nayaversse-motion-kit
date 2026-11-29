@@ -11,7 +11,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { must, run } from '../render/ffmpeg.js';
+
+const EDGE_WORDS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'edge_words.py');
+
+/** The Python that has the edge_tts library (it gives word times; the edge-tts command gives sentences). */
+let edgePython;
+function edgePy() {
+  if (edgePython !== undefined) return edgePython;
+  for (const py of ['python', 'python3', 'py']) {
+    if (spawnSync(py, ['-c', 'import edge_tts'], { timeout: 15000 }).status === 0) return (edgePython = py);
+  }
+  return (edgePython = null);
+}
 
 /** Cues in [brackets] are directions for ElevenLabs v3; other engines would read them out. */
 export const plainText = (s) => s.replace(/\[[^\]]*\]/g, ' ').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
@@ -24,40 +37,75 @@ export const engines = {
     available: () => (process.platform === 'win32' ? true : process.platform === 'darwin' ? has('say', ['-v', '?']) : has('espeak-ng')),
     async synth(text, { voice, lang, rate = 0 }, wav) {
       const plain = plainText(text);
-      if (process.platform === 'win32') {
-        const txt = path.join(os.tmpdir(), `mk-tts-${process.pid}-${Date.now()}.txt`);
-        fs.writeFileSync(txt, plain, 'utf8');
-        const pick = voice ? `$s.SelectVoice('${voice.replace(/'/g, "''")}');` : lang ? `$v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like '${lang}*' } | Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) };` : '';
-        const ps = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ${pick} $s.Rate = ${Math.round(rate)}; $s.SetOutputToWaveFile('${wav.replace(/'/g, "''")}'); $s.Speak([IO.File]::ReadAllText('${txt.replace(/'/g, "''")}')); $s.Dispose()`;
-        const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 300000 });
+      if (lang && !/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(lang)) throw new Error(`"${lang}" is not a language code (en, hi, mr-IN)`);
+      // the text goes through a file and every value through the environment, never into the command
+      const txt = path.join(os.tmpdir(), `mk-tts-${process.pid}-${Date.now()}.txt`);
+      fs.writeFileSync(txt, plain, 'utf8');
+      const raw = wav.replace(/\.wav$/, '.raw.wav');
+      try {
+        if (process.platform === 'win32') {
+          const ps = [
+            'Add-Type -AssemblyName System.Speech',
+            '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer',
+            'if ($env:MK_VOICE) { $s.SelectVoice($env:MK_VOICE) } elseif ($env:MK_LANG) { $v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like ($env:MK_LANG + "*") } | Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) } }',
+            '$s.Rate = [int]$env:MK_RATE',
+            '$s.SetOutputToWaveFile($env:MK_OUT)',
+            '$s.Speak([IO.File]::ReadAllText($env:MK_TEXT))',
+            '$s.Dispose()',
+          ].join('; ');
+          const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+            encoding: 'utf8', timeout: 300000, env: { ...process.env, MK_VOICE: voice || '', MK_LANG: lang || '', MK_RATE: String(Math.max(-10, Math.min(10, Math.round(rate)))), MK_OUT: raw, MK_TEXT: txt },
+          });
+          if (r.status !== 0) throw new Error(`Windows speech failed: ${(r.stderr || '').trim().split('\n')[0]}`);
+        } else if (process.platform === 'darwin') {
+          const aiff = wav.replace(/\.wav$/, '.aiff');
+          const r = spawnSync('say', [...(voice ? ['-v', voice] : []), '-o', aiff, '-f', txt], { timeout: 300000 });
+          if (r.status !== 0) throw new Error('say failed');
+          await must(['-v', 'error', '-y', '-i', aiff, raw]);
+          fs.rmSync(aiff, { force: true });
+        } else {
+          const r = spawnSync('espeak-ng', [...(voice || lang ? ['-v', voice || lang] : []), '-w', raw, '-f', txt], { timeout: 300000 });
+          if (r.status !== 0) throw new Error('espeak-ng failed');
+        }
+        // every engine's output becomes 48 kHz mono
+        await must(['-v', 'error', '-y', '-i', raw, '-ar', '48000', '-ac', '1', wav]);
+      } finally {
         fs.rmSync(txt, { force: true });
-        if (r.status !== 0) throw new Error(`Windows speech failed: ${(r.stderr || '').trim().split('\n')[0]}`);
-      } else if (process.platform === 'darwin') {
-        const aiff = wav.replace(/\.wav$/, '.aiff');
-        const r = spawnSync('say', [...(voice ? ['-v', voice] : []), '-o', aiff, plain], { timeout: 300000 });
-        if (r.status !== 0) throw new Error('say failed');
-        await must(['-v', 'error', '-y', '-i', aiff, wav]);
-        fs.rmSync(aiff, { force: true });
-      } else {
-        const r = spawnSync('espeak-ng', [...(voice || lang ? ['-v', voice || lang] : []), '-w', wav, plain], { timeout: 300000 });
-        if (r.status !== 0) throw new Error('espeak-ng failed');
+        fs.rmSync(raw, { force: true });
       }
       return null;
     },
   },
   edge: {
     label: 'Microsoft neural voices (free, online, edge-tts)',
-    available: () => has('edge-tts'),
-    async synth(text, { voice, lang }, wav) {
+    available: () => Boolean(edgePy()) || has('edge-tts'),
+    async synth(text, { voice, lang, rate = 0 }, wav) {
       const v = voice || EDGE_VOICES[(lang || 'en').slice(0, 2)] || EDGE_VOICES.en;
       const mp3 = wav.replace(/\.wav$/, '.mp3');
+      // the library gives every word's time; the text goes through a file, never the command line
+      const py = edgePy();
+      if (py) {
+        const jobFile = wav.replace(/\.wav$/, '.edge-job.json');
+        const wordsFile = wav.replace(/\.wav$/, '.edge-words.json');
+        fs.writeFileSync(jobFile, JSON.stringify({ text: plainText(text), voice: v, rate: `${rate >= 0 ? '+' : ''}${Math.round(rate)}%`, mp3, words: wordsFile }), 'utf8');
+        const r = spawnSync(py, [EDGE_WORDS, jobFile], { encoding: 'utf8', timeout: 300000, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+        fs.rmSync(jobFile, { force: true });
+        if (r.status === 0 && fs.existsSync(mp3)) {
+          await must(['-v', 'error', '-y', '-i', mp3, '-ar', '48000', '-ac', '1', wav]);
+          const words = fs.existsSync(wordsFile) ? JSON.parse(fs.readFileSync(wordsFile, 'utf8')) : [];
+          fs.rmSync(mp3, { force: true }); fs.rmSync(wordsFile, { force: true });
+          if (words.length) return words;
+          return null;
+        }
+      }
       const vtt = wav.replace(/\.wav$/, '.vtt');
       const r = spawnSync('edge-tts', ['--voice', v, '--text', plainText(text), '--write-media', mp3, '--write-subtitles', vtt], { encoding: 'utf8', timeout: 300000 });
       if (r.status !== 0) throw new Error(`edge-tts failed: ${(r.stderr || '').trim().split('\n').pop()}`);
       await must(['-v', 'error', '-y', '-i', mp3, '-ar', '48000', '-ac', '1', wav]);
       const cues = fs.existsSync(vtt) ? parseVtt(fs.readFileSync(vtt, 'utf8')) : [];
       fs.rmSync(mp3, { force: true }); fs.rmSync(vtt, { force: true });
-      return cues.length ? wordsFromCues(cues) : null;
+      // the command line gives sentences: words within one are spread by length, so marked estimated
+      return cues.length ? wordsFromCues(cues).map((w) => ({ ...w, estimated: true })) : null;
     },
   },
   elevenlabs: {
@@ -159,6 +207,7 @@ export function availableEngines(order = ['edge', 'system']) {
  * only when the user asked for it. Returns { wav, words, engine }.
  */
 export async function speak(text, { out, order = ['edge', 'system'], ...opts }) {
+  fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   const errors = [];
   for (const name of order) {
     const e = engines[name];

@@ -61,7 +61,8 @@ export async function hardwareEncoder() {
   if (hwCache !== undefined) return hwCache;
   for (const name of ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_videotoolbox']) {
     if (!encoders().has(name)) continue;
-    const r = await run(['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10', '-c:v', name, '-f', 'null', '-'], { timeoutMs: 20_000 });
+    // tested with exactly the settings a render will use (Intel Macs refuse some of them)
+    const r = await run(['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-frames:v', '10', '-vf', COLOR_FILTER, ...videoArgs({ hw: name }), '-f', 'null', '-'], { timeoutMs: 20_000 });
     if (r.code === 0) return (hwCache = name);
   }
   return (hwCache = null);
@@ -72,7 +73,8 @@ export async function hardwareEncoder() {
  * the JPEG BT.601 matrix); video is limited-range BT.709 and says so in its tags. Without this,
  * players guess, and the same file looks darker or greener on some of them.
  */
-export const COLOR_FILTER = 'scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=pc:out_range=tv,format=yuv420p';
+// (sizes are rounded down to even numbers: 4:2:0 video cannot have an odd width or height)
+export const COLOR_FILTER = 'scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2:in_color_matrix=bt601:out_color_matrix=bt709:in_range=pc:out_range=tv,format=yuv420p';
 export const COLOR_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 
 /** Encoder arguments for a quality level. hw: a hardware encoder name or null (x264). */

@@ -6,3 +6,7 @@ node_modules/
 out/
 stills/
 .mk-bench*
+examples/**/*.mp4
+examples/**/*.cues.json
+examples/**/*.wav
+examples/**/*.parts/

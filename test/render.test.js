@@ -22,10 +22,13 @@ test('workers fit in free memory and never exceed the cores', () => {
   assert.equal(autoWorkers({ width: 1920, height: 1080, scale: 1, free: 64 * GB, cpus: 4 }), 3);
   assert.equal(autoWorkers({ width: 1920, height: 1080, scale: 1, free: 64 * GB, cpus: 32 }), 4);
   assert.ok(workerBytes(1920, 1080, 2) > workerBytes(1920, 1080, 1));
+  // a machine under 7.5 GB in all gets one worker, however much is free
+  assert.equal(autoWorkers({ width: 1920, height: 1080, scale: 0.5, free: 5 * GB, total: 6 * GB, cpus: 8 }), 1);
 });
 
 test('video is tagged BT.709 and motion blur averages the samples', () => {
   assert.match(COLOR_FILTER, /out_color_matrix=bt709/);
+  assert.match(COLOR_FILTER, /^scale=w=trunc\(iw\/2\)\*2:h=trunc\(ih\/2\)\*2:/, 'odd sizes are made even');
   assert.equal(shutterFilter(1, 30), COLOR_FILTER);
   assert.match(shutterFilter(4, 30), /^tmix=frames=4,select='eq\(mod\(n\\,4\)\\,3\)',setpts=N\/\(30\*TB\)/);
   assert.ok(videoArgs({}).includes('bt709'));

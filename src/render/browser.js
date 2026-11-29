@@ -15,15 +15,16 @@ export function launchArgs(gl = 'software') {
 }
 
 /**
- * Launches a Chromium: MOTION_KIT_CHROME (a path) if set, else installed Chrome, else Edge, else
- * Playwright's own Chromium (npx playwright install chromium).
+ * Launches a Chromium: MOTION_KIT_CHROME (a path) if set, else Playwright's own pinned Chromium
+ * (npx playwright install chromium: the same version everywhere, so the same pixels), else the
+ * installed Chrome, else Edge (both update themselves, so output can drift between versions).
  */
 export async function launch({ gl = 'software' } = {}) {
   const args = launchArgs(gl);
   const exe = process.env.MOTION_KIT_CHROME;
   if (exe && fs.existsSync(exe)) return chromium.launch({ executablePath: exe, args });
   const errors = [];
-  for (const channel of ['chrome', 'msedge', undefined]) {
+  for (const channel of [undefined, 'chrome', 'msedge']) {
     try {
       return await chromium.launch({ ...(channel ? { channel } : {}), args });
     } catch (e) {
@@ -57,7 +58,7 @@ export async function sceneInfo(page) {
 
 /** Sets time t and captures a JPEG. Throws if the page lost its WebGL context (black textures). */
 export async function capture(page, t, { quality = 95, timeoutMs = 60_000 } = {}) {
-  const lost = await page.evaluate((tt) => { window.SCENE.frame(tt); return window.__mkGlLost === true; }, t);
+  const lost = await page.evaluate(async (tt) => { await window.SCENE.frame(tt); return window.__mkGlLost === true; }, t);
   if (lost) throw Object.assign(new Error('WebGL context lost (out of graphics memory)'), { glLost: true });
   return page.screenshot({ type: 'jpeg', quality, timeout: timeoutMs, animations: 'disabled', caret: 'hide' });
 }

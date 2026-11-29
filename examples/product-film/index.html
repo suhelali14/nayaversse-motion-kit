@@ -8,7 +8,7 @@
   The brand ("Orbit") and every figure are invented for the sample.
 
   Beats
-   0.0  the phone rises out of the floor on a heavy spring, turning to a 3/4 angle (whoosh)
+   0.0  the phone rises out of the floor on a heavy spring, turning to a 3/4 angle (whoosh at its fastest, 0.4)
    0.6  the headline rises out of a blur, word by word; "one tap" in the accent colour
    1.8  a glass chip pops beside the phone: a new five-star review (pop)
    2.4  on the screen the count rolls up to 1,240 and the bar fills with a moving shine (tick)
@@ -28,7 +28,7 @@
   .head b { color: #c93a17; font-weight: 700; }
   .chip { position: absolute; padding: 18px 28px 18px 22px; border-radius: 999px; background: rgba(255,255,255,0.74); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.95);
           box-shadow: 0 22px 44px -22px rgba(22,24,29,0.45); font: 600 26px Inter, sans-serif; color: #16181d; white-space: nowrap; transform-origin: 100% 50%; display: flex; gap: 14px; align-items: center; }
-  .chip .stars { color: #f09a00; letter-spacing: 0.06em; }
+  .chip .stars { display: flex; gap: 1px; }
   .touch { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; background: rgba(255,255,255,0.5); border: 2px solid rgba(255,255,255,0.95); box-shadow: 0 8px 22px rgba(0,0,0,0.2); }
   .ripple { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.95); }
   .tag { position: absolute; left: 154px; top: 612px; font: 500 30px Inter, sans-serif; color: #5b6069; white-space: nowrap; }
@@ -54,6 +54,18 @@ const g = sc.getContext('2d'); g.scale(SS, SS);
 const screenTex = S.canvasTex(sc);
 const T = { count: 2.4, press: 5.0 };
 function rr(x, y, w, h, r, fill) { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); }
+// stars and ticks are drawn as shapes, not font glyphs: a glyph the font lacks falls back to
+// whatever symbol font a machine has, and the frame would differ between machines
+function star(x, y, r, filled) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r * 0.46 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  g.closePath();
+  if (filled) { g.fillStyle = '#f09a00'; g.fill(); } else { g.strokeStyle = '#f09a00'; g.lineWidth = 1.2; g.stroke(); }
+}
+function tick(x, y, s, colour) {
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x + s * 0.38, y + s * 0.38); g.lineTo(x + s, y - s * 0.45);
+  g.strokeStyle = colour; g.lineWidth = s * 0.22; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke();
+}
 function drawScreen(t) {
   g.clearRect(0, 0, SW, SH);
   rr(0, 0, SW, SH, 0, '#f5f5f7');
@@ -84,7 +96,7 @@ function drawScreen(t) {
     rr(18, y, SW - 36, 70, 20, '#ffffff');
     rr(34, y + 15, 40, 40, 20, ['#d9cbbd', '#c9d6d2', '#d8d2e6'][i]);
     g.fillStyle = '#16181d'; g.font = '600 16px Inter'; g.fillText(name, 88, y + 32);
-    g.fillStyle = '#f09a00'; g.font = '600 15px Inter'; g.fillText('★'.repeat(stars) + '☆'.repeat(5 - stars), 88, y + 54);
+    for (let k = 0; k < 5; k++) star(94 + k * 15, y + 49, 6, k < stars);
     g.globalAlpha = 1;
   });
   // the button: squished on the press, then it becomes "Sent" in green
@@ -93,7 +105,8 @@ function drawScreen(t) {
   g.save(); g.translate(SW / 2, 768); g.scale(press, press); g.translate(-SW / 2, -768);
   rr(26, 736, SW - 52, 64, 32, t > T.press + 0.05 ? `rgb(${Math.round(lerp(22, 29, clamp(done)))}, ${Math.round(lerp(24, 125, clamp(done)))}, ${Math.round(lerp(29, 76, clamp(done)))})` : '#16181d');
   g.fillStyle = '#ffffff'; g.font = '700 19px Inter'; g.textAlign = 'center';
-  g.fillText(t > T.press + 0.05 ? 'Sent ✓' : 'Ask for a review', SW / 2, 775);
+  if (t > T.press + 0.05) { g.fillText('Sent', SW / 2 - 8, 775); tick(SW / 2 + 22, 769, 12, '#ffffff'); }
+  else g.fillText('Ask for a review', SW / 2, 775);
   g.textAlign = 'left'; g.restore();
   screenTex.needsUpdate = true;
 }
@@ -107,7 +120,8 @@ const FLOOR = -1.02;
 // ---- overlays ----
 const head = S.el('<div class="head">Your shop,<br><b>one tap</b> away.</div>');
 const headParts = split(head);
-const chip = S.el('<div class="chip"><span class="stars">★★★★★</span><span>New review from Aarav</span></div>');
+const STAR_SVG = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 2.6l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17l-5.7 3.1 1.2-6.4L2.8 9.3l6.4-.8z" fill="#f09a00"/></svg>';
+const chip = S.el(`<div class="chip"><span class="stars">${STAR_SVG.repeat(5)}</span><span>New review from Aarav</span></div>`);
 const touch = S.el('<div class="touch"></div>');
 const ripple = S.el('<div class="ripple"></div>');
 const tag = S.el('<div class="tag">Made with <b>@nayaversse/motion-kit</b></div>');
@@ -117,7 +131,7 @@ const tagParts = split(tag);
 const camZ = kf([[0, 6.0], [8, 5.25, ease.inOutSine]]);
 const camX = kf([[0, -0.25], [8, 0.18, ease.inOutSine]]);
 
-cue(0.15, 'whoosh', 'the phone rises'); cue(1.8, 'pop', 'the review chip'); cue(T.count + 1.5, 'tick', 'the count lands');
+cue(0.4, 'whoosh', 'the phone at its fastest'); cue(1.8, 'pop', 'the review chip'); cue(T.count + 1.5, 'tick', 'the count lands');
 cue(T.press, 'click', 'the button press'); cue(6.4, 'chime', 'the tag line');
 
 defineScene({

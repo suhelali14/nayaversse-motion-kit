@@ -74,7 +74,7 @@ const moreParts = split(more, { chars: true });
 void ov;
 
 const camZ = kf([[0, 4.6], [7, 3.9, ease.inOutSine]]);
-cue(0, 'riser', 'out of the dark'); cue(1.55, 'impact', 'the number lands'); cue(4.6, 'impact', 'MORE.');
+cue(1.15, 'riser', 'building to the number'); cue(1.55, 'impact', 'the number lands'); cue(4.6, 'impact', 'MORE.');
 for (let i = 0; i < 5; i++) cue(3.0 + i * 0.16, 'pop', `star ${i + 1}`);
 
 defineScene({

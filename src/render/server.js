@@ -51,11 +51,26 @@ function threeDir() {
 
 /** mounts: { '/fonts/': '/abs/dir/' } extra folders to serve. */
 export function serve(root, { mounts = {}, port = 0 } = {}) {
-  const table = [['/mk/', KIT_SRC], ...fontMounts(), ...Object.entries(mounts)];
+  // a mount given without a trailing slash that points at a folder is a folder mount
+  const userMounts = Object.entries(mounts).map(([prefix, dir]) => {
+    try { if (!prefix.endsWith('/') && fs.statSync(dir).isDirectory()) return [prefix + '/', dir]; } catch { /* missing: 404s */ }
+    return [prefix, dir];
+  });
+  const table = [['/mk/', KIT_SRC], ...fontMounts(), ...userMounts];
   const three = threeDir();
   if (three) table.push(['/three/', three]);
   table.push(['/', path.resolve(root)]);
+  let port0 = 0;
+  // a file stream that fails (an online-only synced file, a locked file) answers 500 instead of crashing
+  const send = (res, file) => {
+    const s = fs.createReadStream(file);
+    s.on('error', () => { if (!res.headersSent) res.writeHead(500); res.end(); });
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    s.pipe(res);
+  };
   const server = http.createServer((req, res) => {
+    // only this machine's renderer, by its own address (no DNS rebinding)
+    if (req.headers.host !== `127.0.0.1:${port0}`) { res.writeHead(403); return res.end(); }
     let u;
     try { u = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
     for (const [prefix, dir] of table) {
@@ -63,8 +78,7 @@ export function serve(root, { mounts = {}, port = 0 } = {}) {
       // a mount can be one file (a font) or a folder
       if (!prefix.endsWith('/')) {
         if (u !== prefix || !fs.existsSync(dir)) break;
-        res.writeHead(200, { 'Content-Type': TYPES[path.extname(dir).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-        fs.createReadStream(dir).pipe(res);
+        send(res, dir);
         return;
       }
       const base = path.resolve(dir);
@@ -74,8 +88,7 @@ export function serve(root, { mounts = {}, port = 0 } = {}) {
       let target = file;
       if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, 'index.html');
       if (fs.existsSync(target) && fs.statSync(target).isFile()) {
-        res.writeHead(200, { 'Content-Type': TYPES[path.extname(target).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-        fs.createReadStream(target).pipe(res);
+        send(res, target);
         return;
       }
       break;
@@ -85,6 +98,7 @@ export function serve(root, { mounts = {}, port = 0 } = {}) {
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
     const { port: p } = server.address();
+    port0 = p;
     // keep-alive connections would hold close() open: drop them first
     resolve({ url: `http://127.0.0.1:${p}`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }) });
   }));
