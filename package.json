@@ -1,6 +1,6 @@
 {
   "name": "@nayaverse/motion-kit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The product video engine for developers and for anyone with an AI assistant: films made of code, previewed live, checked in plain words, and rendered crash-safe on any machine.",
   "type": "module",
   "license": "MIT",

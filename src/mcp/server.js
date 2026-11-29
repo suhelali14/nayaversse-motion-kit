@@ -24,6 +24,8 @@ import { transcribe } from '../audio/transcribe.js';
 import { matte } from '../footage/matte.js';
 import { listParts, showPart } from '../parts/catalog.js';
 import { listen, formatListen } from '../qc/listen.js';
+import { batch } from '../render/batch.js';
+import { brandFromUrl } from '../brand/brand.js';
 
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 const TEXT_EXT = /\.(html?|js|mjs|css|json|md|txt|svg|vtt|srt)$/i;
@@ -72,6 +74,35 @@ const TOOLS = [
     description: 'Read this first. How to make a film with motion-kit: the steps (brief, key frames, animate, check, render, voice and sound), the page format, the animation helpers and the 3D studio, and the quality checks. Follow it.',
     inputSchema: { type: 'object', properties: {} },
     run: () => text(guideText().replace(/npx motion-kit (create|preview|check|stills|sheet|render|say|sound|verify)\b/g, (m, c) => `${m} (tool: ${{ create: 'new_film', preview: 'preview', check: 'check', stills: 'stills', sheet: 'stills', render: 'render', say: 'voice', sound: 'sound', verify: 'render' }[c]})`)),
+  },
+  {
+    name: 'brand',
+    description: 'Read a product\'s website for its name, description, brand colours, fonts and logo (saved as film/brand.json and film/logo.*), so the film starts from the real brand. Confirm them with the person: sites go out of date.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, url: { type: 'string' } }, required: ['film', 'url'] },
+    run: async ({ film, url }) => {
+      const dir = existingFilm(film);
+      const b = await brandFromUrl(String(url), { out: path.join(dir, 'film', 'brand.json'), logoDir: path.join(dir, 'film'), allowPrivate: false });
+      return text(`Saved film/brand.json. Name: ${b.name || '-'}. Description: ${b.description || '-'}. Accent ${b.accent || '-'}, colours ${b.colors.join(' ') || '-'}. Fonts: ${b.fonts.join(', ') || '-'}. Logo: ${b.logoFile ? 'film/' + b.logoFile : b.logos[0]?.url || 'none found'}.`);
+    },
+  },
+  {
+    name: 'batch',
+    description: 'Render one video per version (in the background): versions is a list of objects whose fields override the page\'s content() values (price, product, offer, language, colour). Each gets out/<name>.mp4. Follow it with job_status.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, versions: { type: 'array', items: { type: 'object' } }, preset: { type: 'string', enum: ['draft', 'standard', 'master'], default: 'draft' }, page: { type: 'string' } }, required: ['film', 'versions'] },
+    run: ({ film, versions, preset = 'draft', page }) => {
+      const dir = existingFilm(film);
+      if (!Array.isArray(versions) || !versions.length || versions.length > 200) throw new Error('Give 1 to 200 versions.');
+      const data = inside(dir, 'out/versions.json');
+      fs.mkdirSync(path.dirname(data), { recursive: true });
+      fs.writeFileSync(data, JSON.stringify(versions, null, 1));
+      const id = `b${jobs.size + 1}`;
+      const job = { id, kind: 'batch', state: 'running', film, log: [], result: null, error: null, progress: null };
+      jobs.set(id, job);
+      batch({ page: pageOf(dir, page), data, out: path.join(dir, 'out', '{name}.mp4'), preset, workers: 'auto', log: (s) => { job.log.push(s); job.progress = { note: s }; }, progress: false })
+        .then((r) => { job.state = 'done'; job.result = { batch: r }; })
+        .catch((e) => { job.state = 'failed'; job.error = e.message; });
+      return text(`Batch ${id} started: ${versions.length} versions into out/. Follow it with job_status.`);
+    },
   },
   {
     name: 'parts',
@@ -246,6 +277,8 @@ const TOOLS = [
     run: ({ job: id }) => {
       const j = jobs.get(id);
       if (!j) throw new Error(`There is no job ${id}.`);
+      if (j.state === 'running' && j.kind === 'batch') return text(`Batch running: ${j.progress?.note || 'starting'}`);
+      if (j.state === 'done' && j.kind === 'batch') return text(`Done: ${j.result.batch.map((x) => x.file).join(', ')}`);
       if (j.state === 'running') {
         const p = j.progress;
         return text(p ? `Rendering: ${p.done} of ${p.total} frames${p.eta ? `, about ${Math.max(1, Math.round(p.eta / 60))} min left` : ''}.` : 'Starting the render...');

@@ -90,9 +90,13 @@ export function glassChip(parent, text, { left = 120, top = 1150 } = {}) {
   };
 }
 
+/** True once a press at tPress has happened: set the target's pressed label from this BEFORE cursorPress measures it. */
+export const pressedAt = (t, tPress) => t >= tPress + 0.05;
+
 /**
  * A finger (or cursor) that comes in on a curve and presses a target element at tPress, with a press
  * squash on the target. Returns true once pressed. cursor: an element with class mk-touch.
+ * Set the target's text and size for time t first (use pressedAt), so the finger aims at its final box.
  */
 export function cursorPress(cursor, target, t, tPress, { stage = document.getElementById('stage'), from = [180, 260], W = 1080 } = {}) {
   const r = target.getBoundingClientRect(), sr = stage.getBoundingClientRect(), sc = sr.width / W;

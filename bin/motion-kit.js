@@ -20,6 +20,8 @@ import { transcribe } from '../src/audio/transcribe.js';
 import { matte } from '../src/footage/matte.js';
 import { listParts, showPart } from '../src/parts/catalog.js';
 import { listen, formatListen } from '../src/qc/listen.js';
+import { batch } from '../src/render/batch.js';
+import { brandFromUrl } from '../src/brand/brand.js';
 import { spawnSync } from 'node:child_process';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +44,9 @@ const json = (o) => console.log(JSON.stringify(o, null, 2));
 const HELP = `motion-kit <command>
 
 Start here
+  brand <https://site> [--out film/brand.json]   name, description, colours, fonts and logo from a website
+  batch <page.html> --data versions.csv [--out "out/{name}.mp4"] [--preset standard]
+                                      one video per row: each row's fields override the page's content()
   parts [--search word] [--show name] every reusable piece (motion, type, UI, 3D, footage), with working code
   create <folder> [--template name]   a new film folder that any AI assistant can work in (templates: motion-kit templates)
   preview <page.html> [--open]        the film in your browser with a timeline; reloads when you save
@@ -167,6 +172,16 @@ try {
       grade: args.grade || 'warm', clean: Boolean(args.clean), log: (s) => console.log(s),
     });
     console.log(`${path.resolve(args.out)}  ${m.frames} frames (${m.duration} s at ${m.fps} fps, ${m.width}x${m.height})${m.hdr ? ', HDR tone-mapped' : ''}${m.audio ? ', sound in audio.wav' : ''}`);
+  } else if (cmd === 'brand') {
+    if (!args._[0]) throw new Error('brand needs a web address: motion-kit brand https://example.com');
+    const out = typeof args.out === 'string' ? args.out : 'film/brand.json';
+    const b = await brandFromUrl(args._[0], { out, logoDir: path.dirname(out) });
+    console.log(`${path.resolve(out)}\n  name: ${b.name || '-'}\n  description: ${b.description || '-'}\n  accent: ${b.accent || '-'}  colours: ${b.colors.join(' ') || '-'}\n  fonts: ${b.fonts.join(', ') || '-'}\n  logo: ${b.logoFile || b.logos[0]?.url || '-'}\nCheck these with the person: a website can be out of date, and the logo may be a share image.`);
+  } else if (cmd === 'batch') {
+    const page = args._[0];
+    if (!page || !args.data) throw new Error('batch needs a page and a file of versions: motion-kit batch film/index.html --data versions.csv');
+    const r = await batch({ page, data: args.data, out: typeof args.out === 'string' ? args.out : 'out/{name}.mp4', preset: args.preset || 'standard', gl: args.gl || 'software', hw: Boolean(args.hw), workers: args.workers || 'auto' });
+    console.log(`\n${r.length} videos:\n${r.map((x) => `  ${x.file}${x.check?.problems?.length ? `  (check: ${x.check.problems.join('; ')})` : ''}`).join('\n')}`);
   } else if (cmd === 'listen') {
     if (!args._[0]) throw new Error('listen needs a film with sound: motion-kit listen out/film-sound.mp4');
     const fdir = typeof args.footage === 'string' ? args.footage : null;

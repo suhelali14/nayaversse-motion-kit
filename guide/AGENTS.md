@@ -154,6 +154,13 @@ Choose objects that mean the topic (failure: a seal with a cross; code: blocks w
 
 **Checks:** run `check` (it catches collisions and stale states), then look at every shot at its start, mid-motion and settled: no text clipped, no caption over the face, no object over the key word, no empty first frame, no rectangular halos, no dark fringe where hair crosses text.
 
+## Real brands, editable words, many versions
+
+- Start from the real brand: `npx @nayaverse/motion-kit brand <their website> --out film/brand.json` (MCP: `brand`) gives the name, description, colours, fonts and logo. Use them, and confirm them with the person.
+- Put every word, number and colour the person may want to change in `content({...})` (from `/mk/core/index.js`), and use `esc()` when a value goes into HTML. The preview's Edit panel then lets them change it without code.
+- When they want versions (other prices, products, offers, languages), write one row per version in a CSV or JSON and run `npx @nayaverse/motion-kit batch film/index.html --data versions.csv` (MCP: `batch`). The `offer-ad` example shows the pattern.
+- `check` also looks at design: hard-to-read text, crowded frames, empty frames. Fix its warnings like any other.
+
 ## Their own idea: build from parts
 
 Most requests match no template. Do not force one. Run `npx @nayaverse/motion-kit parts` (MCP: the `parts` tool) to see every reusable piece, and `parts --show <name>` for its import line and the working code where an example uses it. Compose the film from parts (`/mk/parts/index.js`: `bigWords`, `kicker`, `glassChip`, `cursorPress`, `shots`, `orbit`, `slamDrop`, `dropStack`, `launch`; plus the core motion and the studio and world objects), with your own layout, timing and colours. Copy a few lines from an example when a part needs adapting; never copy a whole template's look.

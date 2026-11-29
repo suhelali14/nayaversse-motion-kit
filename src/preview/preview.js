@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { serve } from '../render/server.js';
 
 // injected first into the film page: report errors and missing files to the preview
@@ -16,7 +17,7 @@ var ce=console.error;console.error=function(){send([].map.call(arguments,String)
 
 const IGNORE = /(^|[\\/])(node_modules|out|frames|\.git|[^\\/]*\.parts)([\\/]|$)|\.(mp4|wav|mp3|tmp|log)$|cues\.json$/i;
 
-function shell(name, pageUrl) {
+function shell(name, pageUrl, token) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${name} · motion-kit preview</title>
@@ -57,10 +58,19 @@ function shell(name, pageUrl) {
   .sec { position: absolute; top: 28px; width: 1px; height: 6px; background: #3a3d48; }
   .hint { color: var(--dim); }
   @media (max-width: 640px) { .hint { display: none; } .time { min-width: 0; } }
+  #edit { display: none; position: absolute; right: 12px; top: 12px; bottom: 12px; width: 320px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; z-index: 5; }
+  #edit.on { display: block; }
+  #edit h3 { margin: 0 0 4px; font-size: 14px; }
+  #edit p { margin: 0 0 12px; color: var(--dim); font-size: 12px; }
+  #edit label { display: block; margin: 10px 0 4px; color: var(--dim); font-size: 12px; }
+  #edit input, #edit textarea { width: 100%; font: inherit; color: var(--text); background: #0f1014; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  #edit input[type=color] { height: 36px; padding: 2px; }
+  #edit .saved { color: #8fd18f; font-size: 12px; min-height: 16px; margin-top: 10px; }
+  @media (max-width: 640px) { #edit { left: 8px; right: 8px; width: auto; top: auto; height: 55%; } }
 </style></head>
 <body>
-<header><b id="name">${name}</b><span class="meta" id="meta">loading…</span><span class="grow"></span><span class="badge" id="status">Live</span></header>
-<main id="main"><div id="box"><iframe id="film" title="film" src="${pageUrl}"></iframe><div id="safe"><i style="top:0;height:14%"></i><i style="bottom:0;height:20%"></i></div></div><div id="errors"></div></main>
+<header><b id="name">${name}</b><span class="meta" id="meta">loading…</span><span class="grow"></span><button id="editBtn" style="display:none" title="Change the words, numbers and colours">Edit</button><span class="badge" id="status">Live</span></header>
+<main id="main"><div id="box"><iframe id="film" title="film" src="${pageUrl}"></iframe><div id="safe"><i style="top:0;height:14%"></i><i style="bottom:0;height:20%"></i></div></div><div id="errors"></div><div id="edit"><h3>Edit this film</h3><p>Change the words, numbers and colours. The film updates as you type and the changes are saved.</p><div id="fields"></div><div class="saved" id="saved"></div></div></main>
 <footer>
   <div id="track"><div id="rail"></div><div id="done"></div><div id="head"></div></div>
   <div class="row">
@@ -106,6 +116,7 @@ function ready() {
   S = { width: sc.width, height: sc.height, duration: sc.duration, fps: sc.fps, cues: sc.cues ? sc.cues() : [], frame: sc.frame };
   $('meta').textContent = S.width + '×' + S.height + ' · ' + S.duration + ' s · ' + S.fps + ' fps · ' + S.cues.length + ' cues';
   $('safeBtn').style.display = S.height / S.width > 1.5 ? '' : 'none';
+  buildEditor(w.MK_CONTENT);
   t = Math.min(t, S.duration); dirty = true; fit(); marks();
 }
 film.addEventListener('load', () => { S = null; busy = false; errors = []; showErrors(); ready(); });
@@ -153,6 +164,34 @@ addEventListener('keydown', (e) => {
   else if ((e.key === 's' || e.key === 'S') && $('safeBtn').style.display !== 'none') $('safeBtn').click();
 });
 addEventListener('resize', fit);
+// the edit panel: one field per content() value; saves to content.json (with this session's token)
+const TOKEN = '${token}';
+let saveTimer = null, built = '';
+function buildEditor(mc) {
+  $('editBtn').style.display = mc ? '' : 'none';
+  if (!mc) return;
+  const sig = JSON.stringify(Object.keys(mc.defaults));
+  const box = $('fields');
+  if (built === sig) { for (const [k, v] of Object.entries(mc.values)) { const f = box.querySelector('[data-k="' + k + '"]'); if (f && document.activeElement !== f) f.value = v; } return; }
+  built = sig; box.innerHTML = '';
+  for (const [k, d] of Object.entries(mc.defaults)) {
+    const v = mc.values[k];
+    const lab = document.createElement('label'); lab.textContent = ({ cta: 'Call to action', url: 'Web address' })[k] || k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+    const isColor = typeof d === 'string' && /^#[0-9a-f]{6}$/i.test(d);
+    const f = document.createElement(typeof d === 'string' && d.length > 40 ? 'textarea' : 'input');
+    if (f.tagName === 'INPUT') f.type = isColor ? 'color' : typeof d === 'number' ? 'number' : 'text';
+    f.value = v; f.dataset.k = k;
+    f.addEventListener('input', () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 450); });
+    box.append(lab, f);
+  }
+}
+async function save() {
+  const out = {};
+  $('fields').querySelectorAll('[data-k]').forEach((f) => { out[f.dataset.k] = f.type === 'number' ? Number(f.value) : f.value; });
+  const r = await fetch('/__mk/content', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MK-Token': TOKEN }, body: JSON.stringify(out) });
+  $('saved').textContent = r.ok ? 'Saved' : 'Could not save';
+}
+$('editBtn').onclick = () => { $('edit').classList.toggle('on'); $('editBtn').classList.toggle('on'); };
 const es = new EventSource('/__mk/events');
 es.onmessage = (e) => {
   if (e.data !== 'reload') return;
@@ -170,8 +209,26 @@ export async function startPreview(pageFile, { port = 4173, open = false, mounts
   const root = path.dirname(file);
   const base = path.basename(file);
   const clients = new Set();
+  const token = crypto.randomBytes(16).toString('hex');
   const routes = {
-    '/__mk/preview': (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'self'" }); res.end(shell(base, `/${encodeURIComponent(base)}`)); },
+    '/__mk/preview': (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'self'" }); res.end(shell(base, `/${encodeURIComponent(base)}`, token)); },
+    // the edit panel saves here: only with this session's token (a custom header other sites cannot send),
+    // only flat text, number and true/false values, only into content.json next to the page
+    '/__mk/content': (req, res) => {
+      if (req.method !== 'POST' || req.headers['x-mk-token'] !== token) { res.writeHead(403); return res.end(); }
+      let body = '';
+      req.on('data', (d) => { body += d; if (body.length > 65536) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const j = JSON.parse(body);
+          if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('not an object');
+          const clean = {};
+          for (const [k, v] of Object.entries(j)) if (/^[\w-]{1,40}$/.test(k) && ['string', 'number', 'boolean'].includes(typeof v)) clean[k] = typeof v === 'string' ? v.slice(0, 400) : v;
+          fs.writeFileSync(path.join(root, 'content.json'), JSON.stringify(clean, null, 2));
+          res.writeHead(204); res.end();
+        } catch { res.writeHead(400); res.end(); }
+      });
+    },
     '/__mk/events': (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 1000\n\n');

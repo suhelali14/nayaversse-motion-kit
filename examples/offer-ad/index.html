@@ -1,0 +1,104 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Offer ad · motion-kit</title>
+<!--
+  A 9:16 offer ad, 7 s, made to be rendered in many versions: every word, number and colour comes from
+  content(), so the preview's Edit panel changes it, and `motion-kit batch index.html --data versions.json`
+  renders one video per row (other products, prices, offers, languages, colours).
+  Built only from parts: kicker, bigWords, slamDrop, glassChip, cursorPress (see `motion-kit parts`).
+
+  Beats
+   0.00  the brand kicker and the product name rise; the hero coin falls in (whoosh)
+   1.10  the coin lands with a shockwave (impact)
+   1.70  the offer chip pops and ticks (pop)
+   2.60  the price slams in (impact)
+   4.40  the button appears; 5.40 a finger presses it (click); 6.20 chime
+  The example values are placeholders: every price and claim must come from the person.
+-->
+<style>
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #000; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #0d0a14; }
+  #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+  #ov { position: absolute; inset: 0; z-index: 2; }
+  #glow { position: absolute; inset: 0; background: radial-gradient(50% 24% at 50% 47%, var(--accent), transparent 70%); opacity: .22; mix-blend-mode: screen; }
+  .price { position: absolute; left: 0; right: 0; top: 1236px; text-align: center; font: 800 150px Jakarta, sans-serif; letter-spacing: -0.04em; color: #fff; text-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  .price small { display: block; font: 600 34px Jakarta, sans-serif; letter-spacing: 0; color: rgba(255,255,255,.75); margin-top: 6px; }
+  #grain { position: absolute; inset: 0; opacity: .05; mix-blend-mode: overlay; pointer-events: none; z-index: 3; }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage"><canvas id="gl"></canvas><div id="glow"></div><div id="ov"></div><div id="grain"></div></div>
+<script type="module">
+import { clamp, cue, defineScene, ease, lerp, query, seg, slam, split, springs, content, esc } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+import { world } from '/mk/studio/world.js';
+import { injectStyles, bigWords, kicker, glassChip, cursorPress, pressedAt, slamDrop } from '/mk/parts/index.js';
+
+// Every value here can be changed in the preview's Edit panel or per row in versions.json.
+const c = await content({
+  brand: 'Your Shop',
+  product: 'Cold Brew',
+  offer: 'Buy 1, get 1 free',
+  price: '₹149',
+  priceNote: 'this weekend only',
+  cta: 'Order now',
+  accent: '#ff7a2f',
+  icon: 'star',
+});
+const W = 1080, H = 1920, DUR = 7;
+injectStyles({ accent: c.accent });
+await Promise.all(['400 200px Anton', 'italic 600 64px Playfair', '800 150px Jakarta', '700 46px Jakarta'].map((f) => document.fonts.load(f)));
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, look: 'dark', accent: c.accent, quality: query('quality', 'mid') });
+const X = world(S, { accent: c.accent });
+X.bloom({ strength: 0.75, radius: 0.55, threshold: 0.72 });
+S.scene.background = new S.THREE.Color('#0d0a14');
+S.camera.position.set(0, 0.3, 6.6); S.camera.lookAt(0, -0.1, 0);
+const floor = X.gridFloor({ color: c.accent, y: -0.36 }), rays = X.shafts({ color: c.accent, count: 3, spread: 3.6 }), dust = X.particles({ color: c.accent });
+S.scene.add(floor, rays, dust);
+const hero = slamDrop(S, X, { icon: c.icon, r: 0.37, floorY: -0.36, from: 2.2, fall: 0.6 });
+
+const ov = document.getElementById('ov');
+const brand = kicker(ov, esc(c.brand), { top: 230, size: 60 });
+const product = bigWords(ov, esc(c.product), { size: 220, top: 345 });
+const chip = glassChip(ov, esc(c.offer), { left: 0, top: 1120 });
+chip.el.style.left = '50%';
+const price = Object.assign(document.createElement('div'), { className: 'price' });
+price.innerHTML = `<span id="pv">${esc(c.price)}</span><small>${esc(c.priceNote)}</small>`;
+ov.appendChild(price);
+const priceParts = split(price.querySelector('#pv'), { chars: true });
+const btn = Object.assign(document.createElement('div'), { className: 'mk-btn', textContent: c.cta });
+btn.style.cssText = 'left:50%;top:1500px';
+ov.appendChild(btn);
+const touch = Object.assign(document.createElement('div'), { className: 'mk-touch' });
+ov.appendChild(touch);
+
+cue(0.1, 'whoosh', 'product rises'); cue(1.1, 'impact', 'coin lands'); cue(1.75, 'pop', 'offer'); cue(2.6, 'impact', 'price'); cue(5.4, 'click', 'order'); cue(6.2, 'chime', 'done');
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  samples: (t) => (t > 0.4 && t < 1.3 ? 4 : 1),
+  frame(t) {
+    brand.show(t, 0.05);
+    product.rise(t, 0.12, { gap: 0.04 });
+    hero.set(t, 0.5);
+    floor.userData.set(t); rays.userData.set(t); dust.userData.set(t);
+    S.camera.position.z = lerp(6.6, 6.1, ease.inOutSine(seg(t, 0, DUR)));
+    chip.set(t, 1.7);
+    chip.el.style.transform = `translateX(-50%) ${chip.el.style.transform}`;
+    slam(priceParts, t, 2.6, { gap: 0.03 });
+    price.querySelector('small').style.opacity = String(clamp((t - 3.0) / 0.3));
+    btn.style.opacity = String(clamp((t - 4.4) / 0.25));
+    btn.style.transform = `translateX(-50%) scale(${lerp(0.7, 1, clamp(springs.ui(t - 4.4), 0, 1.1)).toFixed(4)})`;
+    btn.textContent = pressedAt(t, 5.4) ? `${c.cta} ✓` : c.cta;
+    cursorPress(touch, btn, t, 5.4);
+    X.render({ bloom: true });
+    S.grain(t);
+  },
+});
+</script>
+</body>
+</html>

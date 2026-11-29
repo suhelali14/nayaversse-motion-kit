@@ -25,9 +25,10 @@ export const PARTS = [
   { name: 'kicker', group: 'parts', what: 'a serif-italic kicker line that rises in with a skew; <b>word</b> in the accent', api: "import { kicker } from '/mk/parts/index.js'", ex: ['src/parts/index.js', 'export function kicker'] },
   { name: 'captions', group: 'type', what: 'captions on the words as said: captionLines + caption (word pop, current or chosen words in the accent)', api: "import { captionLines, caption } from '/mk/core/index.js'", ex: ['examples/studio-reel/index.html', 'caption(cap'] },
   // UI
+  { name: 'offerAd', group: 'templates', what: 'an offer ad whose words, prices and colours all come from content(): edit it in the preview, batch it from a spreadsheet', api: "import { content, esc } from '/mk/core/index.js'", ex: ['examples/offer-ad/index.html', 'const c = await content('] },
   { name: 'pop', group: 'ui', what: 'a UI pop with overshoot, opacity and blur', api: "import { pop } from '/mk/core/index.js'", ex: ['examples/starter/index.html', 'pop(chip'] },
   { name: 'glassChip', group: 'parts', what: 'a glass chip that pops in and ticks', api: "import { glassChip } from '/mk/parts/index.js'", ex: ['examples/studio-reel/index.html', 'class="abs chip"'] },
-  { name: 'cursorPress', group: 'parts', what: 'a finger or cursor that arrives on a curve and presses a button (with squash)', api: "import { cursorPress } from '/mk/parts/index.js'", ex: ['examples/app-explainer/index.html', 'function finger('] },
+  { name: 'cursorPress', group: 'parts', what: 'a finger or cursor that arrives on a curve and presses a button (with squash); set the label first with pressedAt', api: "import { cursorPress } from '/mk/parts/index.js'", ex: ['examples/app-explainer/index.html', 'function finger('] },
   { name: 'phoneScreen', group: 'ui', what: 'a phone whose screen is a 2D canvas you draw every frame (exact text, taps, sheets, notifications)', api: "S.phone(S.canvasTex(canvas))", ex: ['examples/app-explainer/index.html', 'function drawScreen('] },
   { name: 'notification', group: 'ui', what: 'a lock-screen notification dropping in with a haptic wiggle of the phone', api: 'drawn on the phone canvas; wiggle on phone.rotation.z', ex: ['examples/app-explainer/index.html', 'haptic wiggle'] },
   // 3D

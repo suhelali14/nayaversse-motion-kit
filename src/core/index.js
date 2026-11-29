@@ -5,3 +5,4 @@ export * from './scene.js';
 export * from './text.js';
 export * from './footage.js';
 export * from './fx.js';
+export * from './content.js';

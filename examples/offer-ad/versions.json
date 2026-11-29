@@ -1,0 +1,5 @@
+[
+  { "name": "cold-brew-orange", "product": "Cold Brew", "offer": "Buy 1, get 1 free", "price": "₹149", "accent": "#ff7a2f", "icon": "star" },
+  { "name": "matcha-green", "product": "Matcha", "offer": "New on the menu", "price": "₹179", "accent": "#2fbf71", "icon": "bolt" },
+  { "name": "cold-brew-hindi", "product": "Cold Brew", "offer": "Ek ke saath ek free", "price": "₹149", "priceNote": "sirf is weekend", "cta": "Abhi order karein", "accent": "#7c5cff", "icon": "star" }
+]

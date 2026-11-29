@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { serve } from '../render/server.js';
 import { launch } from '../render/browser.js';
-import { run } from '../render/ffmpeg.js';
+import { ffmpegPath, run } from '../render/ffmpeg.js';
+import { spawn } from 'node:child_process';
 import { sfxKinds } from '../audio/mix.js';
 
 const SOURCE_RULES = [
@@ -116,15 +117,37 @@ const TEXT_BOXES = () => {
     x.l = Math.min(x.l, r.left); x.t = Math.min(x.t, r.top); x.r = Math.max(x.r, r.right); x.b = Math.max(x.b, r.bottom);
     x.h = Math.min(x.h, r.glyph);
     x.font ||= getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    x.color ||= getComputedStyle(el).color;
     blocks.set(b, x);
   }
   return [...blocks.values()].map((x) => ({
     text: x.text.replace(/\s+/g, ' ').trim().slice(0, 48),
-    l: (x.l - sr.left) / sx, t: (x.t - sr.top) / sx, r: (x.r - sr.left) / sx, b: (x.b - sr.top) / sx, h: x.h / sx, font: x.font, top: x.top,
+    l: (x.l - sr.left) / sx, t: (x.t - sr.top) / sx, r: (x.r - sr.left) / sx, b: (x.b - sr.top) / sx, h: x.h / sx, font: x.font, top: x.top, color: x.color,
   }));
 };
 
 const sha = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
+
+/** Grey pixel values (0-255) of a region of an image, optionally shrunk to `size` px wide. */
+function grayRegion(file, x, y, w, h, size = 0) {
+  return new Promise((resolve) => {
+    const vf = [`crop=${w}:${h}:${x}:${y}`, size ? `scale=${size}:-2` : null, 'format=gray'].filter(Boolean).join(',');
+    const p = spawn(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', vf, '-f', 'rawvideo', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks = [];
+    p.stdout.on('data', (d) => chunks.push(d));
+    p.on('close', (c) => resolve(c === 0 ? Buffer.concat(chunks) : null));
+  });
+}
+const stdev = (a) => { let m = 0; for (const v of a) m += v; m /= a.length; let q = 0; for (const v of a) q += (v - m) ** 2; return Math.sqrt(q / a.length); };
+/** Relative luminance of a CSS colour; gradient (transparent) text counts as light. */
+function textLuminance(css) {
+  const m = String(css || '').match(/rgba?\(([^)]+)\)/);
+  if (!m) return 1;
+  const [r, g, b, a = 1] = m[1].split(',').map((v) => parseFloat(v));
+  if (a < 0.2) return 1;
+  const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
 
 /** SSIM of two images (1 = identical), with the bundled ffmpeg. */
 async function ssimImages(a, b) {
@@ -201,6 +224,7 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
     const times = Array.from({ length: n }, (_, i) => +((info.duration * i) / (n - 1)).toFixed(3));
     const keyTimes = [0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => +(info.duration * k).toFixed(3));
     const forward = new Map();
+    const keyBoxes = new Map();
     const off = new Map();
     const overlaps = new Map();
     const fonts = new Set();
@@ -223,6 +247,7 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
         forward.set(t, { snap, shot });
       }
       const boxes = await page.evaluate(TEXT_BOXES);
+      if (keyTimes.includes(t)) keyBoxes.set(t, boxes);
       for (const b of boxes) {
         if (b.font) fonts.add(b.font);
         const over = Math.max(-b.l, -b.t, b.r - info.width, b.b - info.height);
@@ -252,6 +277,38 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
     for (const f of new Set(failed)) add('error', `The font "${f}" failed to load.`, 'Check the font file path in its @font-face rule; put the woff2 next to the page.');
     for (const f of fonts) {
       if (!loaded.includes(f.toLowerCase()) && !/^(serif|sans-serif|monospace|system-ui|cursive)$/i.test(f)) add('warn', `Text uses the font "${f}", which the page does not load.`, 'Machines fall back to different system fonts. Add an @font-face for it with a woff2 next to the page, or use Inter or Jakarta from /mk-fonts/.');
+    }
+
+    // design: readable text, not too much at once, no empty frames (measured on the rendered frames)
+    const scale = 0.5;
+    const lowc = new Map();
+    for (const [t, boxes] of keyBoxes) {
+      const shot = forward.get(t)?.shot;
+      if (!shot) continue;
+      const pieces = new Set(boxes.map((x) => x.top)).size;
+      if (pieces > 6) add('tip', `At ${t} s there are ${pieces} pieces of text on screen at once.`, 'One idea at a time reads better on a phone: show fewer, or stagger them.');
+      if (!boxes.length) {
+        const g = await grayRegion(shot, 0, 0, Math.round(info.width * scale), Math.round(info.height * scale), 64);
+        if (g && stdev(g) < 7) add('tip', `The frame at ${t} s looks empty (no text, almost no detail).`, 'Something should always be on screen: bring the next element in earlier, or keep the last one a moment longer.');
+        continue;
+      }
+      for (const b of boxes) {
+        const x = Math.max(0, Math.round(b.l * scale)), y = Math.max(0, Math.round(b.t * scale));
+        const w = Math.min(Math.round((b.r - b.l) * scale), Math.round(info.width * scale) - x), h = Math.min(Math.round((b.b - b.t) * scale), Math.round(info.height * scale) - y);
+        if (w < 6 || h < 6) continue;
+        const g = await grayRegion(shot, x, y, w, h);
+        if (!g || g.length < 20) continue;
+        const sorted = Float64Array.from(g).sort();
+        const textL = textLuminance(b.color);
+        const bgV = textL > 0.4 ? sorted[Math.floor(sorted.length * 0.25)] : sorted[Math.floor(sorted.length * 0.75)];
+        const bgL = (bgV / 255) ** 2.2;
+        const ratio = (Math.max(textL, bgL) + 0.05) / (Math.min(textL, bgL) + 0.05);
+        if (ratio < 2.8) { const e = lowc.get(b.text) || { ratio: 99, times: [] }; e.ratio = Math.min(e.ratio, ratio); e.times.push(t); lowc.set(b.text, e); }
+      }
+    }
+    for (const [text, e] of lowc) {
+      if (e.ratio < 1.9) add('warn', `"${text}" may be hard to read at ${e.times.slice(0, 4).join(', ')} s: about ${e.ratio.toFixed(1)}:1 against what is behind it.`, 'Darken what is behind it (a scrim or gradient), add a text shadow, change its colour, or move it to a calmer part of the frame.');
+      else add('tip', `"${text}" has low contrast at ${e.times.slice(0, 4).join(', ')} s (about ${e.ratio.toFixed(1)}:1).`, 'A soft shadow or a darker area behind it would make it easier to read on a phone.');
     }
 
     // determinism: the same moments again, in a jumbled order, must come out the same

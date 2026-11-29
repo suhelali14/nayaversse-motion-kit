@@ -106,6 +106,8 @@ export function serve(root, { mounts = {}, port = 0, routes = {} } = {}) {
       }
       break;
     }
+    // a film with no saved content yet: an empty content.json, so content() just uses its defaults
+    if (/\/content\.json$/.test(u)) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end('{}'); }
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('not found');
   });

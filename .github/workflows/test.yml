@@ -1,0 +1,25 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm test
+      - name: Install the pinned Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Check a template (frames, text, determinism, design)
+        run: node bin/motion-kit.js check examples/starter/index.html
+      - name: Render one second and verify the file
+        run: |
+          node bin/motion-kit.js render examples/starter/index.html --preset draft --from 0 --to 1 --out ci-out/smoke.mp4 --workers 1
+          node bin/motion-kit.js verify ci-out/smoke.mp4
