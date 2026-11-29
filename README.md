@@ -58,6 +58,61 @@ If the file already has an `"mcpServers"` section, add the `"motion-kit": { ... 
 
 **Using Claude Code?** The [motion skills](https://github.com/suhelali14/nayaversse-motion-skills) add a style bible, a six-scene storyboard, six key frames for your approval and frame-by-frame checks of every cut, as a plugin.
 
+## The short way: describe the film, get the film
+
+Most product, app and brand films tell the same story: a hook, the problem, the product, a few features, the name. For those you do not write a page at all. You (or your AI assistant) write one small file, and one command makes the finished film with voice, score and sound effects.
+
+<p>
+  <img src="samples/described-film.gif" alt="A dark cinematic ad: a glass crystal beside the line Growing a business shouldn't be complicated; tool cards tangled in glowing wires; the NOVA name drawing on; a glass browser window with a full dashboard and a phone beside it; three feature pages with call-outs; the whole product on a ring of light; the logo and tagline" width="640">
+</p>
+
+**A 40-second ad from a 30-line description**, 16:9, narrated. [MP4 with sound](samples/described-film.mp4) · [its film.json](examples/nova/film.json). The brand is invented; the screens' numbers are sample data and say so.
+
+```json
+{
+  "size": "16:9",
+  "look": "midnight",
+  "brand": { "name": "NOVA", "tagline": "Your business. One growth engine.", "accent": "#4f8cff", "accent2": "#9b5cff" },
+  "scenes": [
+    { "scene": "hook", "text": "Growing a business *shouldn't be complicated.*", "say": "Growing a business shouldn't be complicated." },
+    { "scene": "problem", "lines": ["Too many tools.", "Too many decisions.", "Too little clarity."], "say": "Too many tools. Too many decisions. Too little clarity." },
+    { "scene": "reveal", "kicker": "Meet", "screen": "dashboard", "say": "Meet NOVA." },
+    { "scene": "feature", "text": "Launch *smarter* campaigns.", "visual": "flow", "say": "Launch smarter campaigns." },
+    { "scene": "feature", "text": "Understand *what works.*", "visual": "chart", "say": "Understand what works." },
+    { "scene": "finale", "text": "One platform. *Endless possibilities.*", "say": ["One platform. Endless possibilities.", "NOVA."] }
+  ]
+}
+```
+
+```bash
+npx @nayaverse/motion-kit create my-film      # a folder with a sample film.json and the guides
+cd my-film
+npx @nayaverse/motion-kit scenes              # the scenes and what each one reads
+npx @nayaverse/motion-kit make                # voice, picture, score, effects, checks: out/<name>-sound.mp4
+```
+
+What the kit decides for you, so the description never has to: a glass crystal with a lit core as the film's hero and logo mark, a near-black room lit differently in every scene, light shafts, glass panels showing pages of one believable app (overview, campaigns, analytics, opportunities) with rows that tick, numbers that count and switches that turn on, a phone beside the browser, words that land as they are spoken, call-outs taken from the screens, cuts that hand off with something already moving, a score that follows the cuts, and effects kept under the voice. `make` records every line at once (a line is kept until its words change), says a line slightly faster when a fixed-length scene needs it, checks the page, renders, mixes, measures the result and gives back one contact sheet to look at.
+
+Seven scenes (`hook`, `problem`, `reveal`, `feature`, `stat`, `title`, `finale`), four sizes (16:9, 9:16, 1:1, 4:5), five looks (`midnight`, `aurora`, `ember`, `gold`, `mono`), your two brand colours. Screens show sample content marked "Sample data"; a real product passes its own titles and numbers in `data`. When a film needs more than scenes (your own footage, a custom 3D set piece), write a page instead, with every piece of this runtime available to it (`npx @nayaverse/motion-kit api`).
+
+### What it costs an AI assistant
+
+The same brief (the 40-second ad above, with exact lines and scene times) given to an assistant with nothing but the folder, measured from the session logs with [`scripts/session-usage.mjs`](scripts/session-usage.mjs):
+
+| Run | Requests | Tokens | Time |
+| --- | --- | --- | --- |
+| Earlier full session, no kit (the assistant wrote its own renderer) | 34 | 5.49 M | 22.8 min |
+| Earlier full session, kit 0.5 (a hand-written film page) | 62 | 17.4 M | 43.3 min |
+| Sub-agent, kit 0.6 (described film) | 24 | 1.69 M | 21.7 min |
+| Sub-agent on Sonnet, kit 0.6 (two runs) | 30 to 32 | 1.80 to 1.93 M | 11.1 to 11.5 min |
+| Sub-agent on Sonnet, no kit | 23 | 1.76 M | 15.9 min |
+
+Tokens are every token sent or received, cached ones included; an assistant re-reads its whole conversation on each step, so a job done in fewer, smaller steps costs far less than its output suggests. The first two rows are full sessions and the others sub-agent runs, which start with a smaller context, so compare rows of the same kind. Like for like (the two Sonnet rows), the kit reached a finished film sooner on about the same tokens: more than half of its requests were spent waiting for the render. Since those runs, `make` works in the background and returns within 100 seconds, with `wait` to continue, so that no step outlives an assistant's command limit; that change has not been measured yet.
+
+A blind review of the three films made from this brief (frames only, labels hidden) scored the described film 7.3 out of 10, the no-kit film 7.0 and the kit 0.5 film 6.6, after two earlier rounds in which it came last (5.5, then 6.3) and was reworked.
+
+Any scene can also take a camera move by name: `"camera": "slow-orbit"`, `"dolly-in"`, `"crane-up"`, `"handheld"` and others, or a list of moves with seconds each. They compile to exact paths (`src/camera/`), on the kit's own maths library (`src/math/`: vectors and quaternions, curves at constant speed, seeded noise, integrators and baked cloth, signed-distance shapes, a Fourier transform with onset and tempo detection).
+
 ## Skills or kit: which do you need?
 
 | You are | Use | How it works |
@@ -282,10 +337,12 @@ One machine so far: an AMD Ryzen 9 8940HX laptop with 16 GB of RAM, software Web
 
 **With AI video models** (Seedance, Veo, Kling, Runway, Sora): they are best at photoreal people, nature and camera moves in short clips. They garble text, UI and numbers, drift between shots, and cannot be edited a word at a time. Films made of code are the opposite: exact type and UI, the same brand in every frame, any length, edited by changing a line, rendered on a laptop. motion-kit does not try to make photoreal humans.
 
-**With Remotion, HyperFrames and Motion Canvas**: Remotion is the established engine for videos in React, with a large ecosystem, a Studio editor, cloud rendering and its own AI tooling; HyperFrames (from HeyGen) also turns HTML into video for AI coding agents; Motion Canvas is strong for explanatory animation in TypeScript. motion-kit is built for a narrower job: product films from plain HTML pages, a ready-made 3D product studio (phones with live screens, materials, lighting), crash-safe rendering tuned for ordinary laptops, voice, sound and quality checks built in, and a path for people who do not code (the `AGENTS.md` guide any assistant follows, `check` with fixes in plain words, an MCP server for chat apps). Licences differ: Remotion is free for individuals and small companies, and larger companies need a paid company licence ([its terms](https://www.remotion.dev/license)); motion-kit is MIT for everyone.
+**With Remotion, HyperFrames and Motion Canvas**: Remotion is the established engine for videos in React, with a large ecosystem, a Studio editor, cloud rendering and its own AI tooling; HyperFrames (from HeyGen, Apache 2.0) turns HTML with seekable GSAP, CSS or Lottie animation into video for AI coding agents, with a large registry of ready-made blocks, agent skills, a desktop Studio and cloud rendering; Motion Canvas is strong for explanatory animation in TypeScript. motion-kit is built for a narrower job: product films from plain HTML pages, a ready-made 3D product studio (phones with live screens, materials, lighting), crash-safe rendering tuned for ordinary laptops, voice, sound and quality checks built in, a whole film from a short description (`film.json` and `make`, above), and a path for people who do not code (the `AGENTS.md` guide any assistant follows, `check` with fixes in plain words, an MCP server for chat apps). Licences differ: Remotion is free for individuals and small companies, and larger companies need a paid company licence ([its terms](https://www.remotion.dev/license)); motion-kit is MIT for everyone.
 
 ## Roadmap
 
+- More described scenes (a testimonial the person supplies, a price card, a comparison, a map, a timeline) and light looks, so more films need no page.
+- Generated or real video as a plate inside a described film, with exact type and product UI over it.
 - Timing in the Edit panel (move a beat by dragging it on the timeline), not only words and colours.
 - Storyboards from a brief: an assistant proposes the shots as stills to approve before animating.
 - GPU rendering by default where `doctor` finds it safe, so complex 3D renders faster on good machines.

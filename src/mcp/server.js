@@ -26,6 +26,8 @@ import { listParts, showPart } from '../parts/catalog.js';
 import { listen, formatListen } from '../qc/listen.js';
 import { batch } from '../render/batch.js';
 import { brandFromUrl } from '../brand/brand.js';
+import { formatMake, make } from '../film/make.js';
+import { describeScenes } from '../film/plan.js';
 
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 const TEXT_EXT = /\.(html?|js|mjs|css|json|md|txt|svg|vtt|srt)$/i;
@@ -71,9 +73,9 @@ const previews = new Map();
 const TOOLS = [
   {
     name: 'guide',
-    description: 'Read this first. How to make a film with motion-kit: the steps (brief, key frames, animate, check, render, voice and sound), the page format, the animation helpers and the 3D studio, and the quality checks. Follow it.',
-    inputSchema: { type: 'object', properties: {} },
-    run: () => text(guideText().replace(/npx motion-kit (create|preview|check|stills|sheet|render|say|sound|verify)\b/g, (m, c) => `${m} (tool: ${{ create: 'new_film', preview: 'preview', check: 'check', stills: 'stills', sheet: 'stills', render: 'render', say: 'voice', sound: 'sound', verify: 'render' }[c]})`)),
+    description: 'Read this first. How to make a film with motion-kit. With no topic: the short way (describe the film as scenes in film/film.json, then make_film). topic "custom": the full method for hand-written pages, footage and high-budget reels. topic "api": every function on one page.',
+    inputSchema: { type: 'object', properties: { topic: { type: 'string', enum: ['agents', 'custom', 'api'], default: 'agents' } } },
+    run: ({ topic = 'agents' } = {}) => text(guideText(topic).replace(/npx motion-kit (create|preview|check|stills|sheet|render|say|sound|verify)\b/g, (m, c) => `${m} (tool: ${{ create: 'new_film', preview: 'preview', check: 'check', stills: 'stills', sheet: 'stills', render: 'render', say: 'voice', sound: 'sound', verify: 'render' }[c]})`)),
   },
   {
     name: 'brand',
@@ -105,6 +107,31 @@ const TOOLS = [
     },
   },
   {
+    name: 'scenes',
+    description: 'The scenes a described film (film/film.json) can use, and the fields each one reads. Read it once before writing film.json.',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => text(describeScenes()),
+  },
+  {
+    name: 'make_film',
+    description: 'Build a described film (film/film.json, written with write_file) into a finished MP4 in the background: voice, picture, score, effects and checks in one step. Returns a job id; job_status gives the summary and one contact sheet to look at. preset draft is a quick small copy to review; standard is the real one.',
+    inputSchema: { type: 'object', properties: { film: { type: 'string' }, preset: { type: 'string', enum: ['draft', 'standard', 'master'], default: 'draft' }, sound: { type: 'boolean', default: true } }, required: ['film'] },
+    run: ({ film, preset = 'draft', sound = true }) => {
+      const dir = existingFilm(film);
+      const file = inside(dir, `out/${preset === 'draft' ? 'draft' : 'film'}.mp4`);
+      if (outputs.has(file)) throw new Error('This film is already being made: follow it with job_status.');
+      outputs.add(file);
+      const id = `m${jobs.size + 1}`;
+      const job = { id, kind: 'make', state: 'running', film, file, progress: null, log: [], result: null, error: null, started: Date.now() };
+      jobs.set(id, job);
+      make({ target: path.join(dir, 'film'), out: file, preset, sound, log: (s) => { job.progress = { note: s }; } })
+        .then((r) => { job.state = 'done'; job.result = r; })
+        .catch((e) => { job.state = 'failed'; job.error = e.message; })
+        .finally(() => outputs.delete(file));
+      return text(`Making ${id} (${preset}) into ${path.relative(dir, file)}. Follow it with job_status.`);
+    },
+  },
+  {
     name: 'parts',
     description: 'Every reusable piece of motion-kit (motion, type, UI, 3D set pieces, footage, sound) and, with show, the working code where an example uses it. Use it to build what the person asked for from parts, not by copying a template.',
     inputSchema: { type: 'object', properties: { search: { type: 'string' }, show: { type: 'string', description: 'A part name, e.g. "orbit"' } } },
@@ -113,10 +140,10 @@ const TOOLS = [
   {
     name: 'new_film',
     description: `Create a new film folder from a template, ready to edit. Templates: ${Object.entries(TEMPLATES).map(([k, v]) => `${k} (${v})`).join('; ')}. The film page is film/index.html.`,
-    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Folder name, e.g. "bakery-launch"' }, template: { type: 'string', enum: Object.keys(TEMPLATES), default: 'starter' } }, required: ['name'] },
-    run: ({ name, template = 'starter' }) => {
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Folder name, e.g. "bakery-launch"' }, template: { type: 'string', enum: Object.keys(TEMPLATES), default: 'film' } }, required: ['name'] },
+    run: ({ name, template = 'film' }) => {
       const r = createFilm(filmDir(name), { template: templateName(template), install: false });
-      return text(`Created "${name}" from the ${r.template} template at ${r.dir}.\nThe film page is film/index.html: read it with read_file, then rewrite it for this film with write_file. Templates show the API, not a design: give each film its own layout, copy and colours.`);
+      return text(`Created "${name}" from the ${r.template} template at ${r.dir}.\n${r.template === 'film' ? 'The film is described in film/film.json: read it with read_file, rewrite it for this film with write_file (see the scenes tool), then make_film.' : 'The film page is film/index.html: read it with read_file, then rewrite it for this film with write_file. Templates show the API, not a design: give each film its own layout, copy and colours.'}`);
     },
   },
   {
@@ -277,6 +304,12 @@ const TOOLS = [
     run: ({ job: id }) => {
       const j = jobs.get(id);
       if (!j) throw new Error(`There is no job ${id}.`);
+      if (j.kind === 'make') {
+        if (j.state === 'running') return text(`Making the film: ${j.progress?.note || 'starting'}.`);
+        if (j.state === 'failed') return { content: [{ type: 'text', text: `It could not be made: ${j.error}` }], isError: true };
+        const sheet = j.result.sheet && fs.existsSync(j.result.sheet) ? [{ type: 'image', data: fs.readFileSync(j.result.sheet).toString('base64'), mimeType: 'image/jpeg' }] : [];
+        return { content: [{ type: 'text', text: formatMake(j.result) }, ...sheet] };
+      }
       if (j.state === 'running' && j.kind === 'batch') return text(`Batch running: ${j.progress?.note || 'starting'}`);
       if (j.state === 'done' && j.kind === 'batch') return text(`Done: ${j.result.batch.map((x) => x.file).join(', ')}`);
       if (j.state === 'running') {

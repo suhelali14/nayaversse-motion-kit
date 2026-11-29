@@ -11,7 +11,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export function opencvPython() {
   const tries = [process.env.MOTION_KIT_PYTHON && [process.env.MOTION_KIT_PYTHON], ['python'], ['python3'], ['py', '-3']].filter(Boolean);
   for (const [cmd, ...pre] of tries) {
-    const r = spawnSync(cmd, [...pre, '-c', 'import cv2, numpy'], { stdio: 'ignore', timeout: 30_000 });
+    const r = spawnSync(cmd, [...pre, '-c', 'import cv2, numpy'], { windowsHide: true, stdio: 'ignore', timeout: 30_000 });
     if (r.status === 0) return [cmd, ...pre];
   }
   return null;
@@ -31,7 +31,7 @@ export function matte(footageDir, { prior = 'auto', box = null, log = () => {} }
   const [cmd, ...pre] = py;
   const args = [...pre, path.join(HERE, 'matte.py'), dir, '--prior', String(prior), ...(box ? ['--box', box.join(',')] : [])];
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let last = '', err = '';
     p.stdout.on('data', (d) => { const s = String(d); last = s.trim().split('\n').pop(); for (const l of s.split('\n')) if (/^matte \d+/.test(l)) log(l.trim()); });
     p.stderr.on('data', (d) => { err += d; });

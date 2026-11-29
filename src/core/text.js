@@ -87,11 +87,12 @@ export function prepareOdometer(el, text) {
   for (const ch of text) {
     const d = document.createElement('span');
     d.className = 'mk-digit';
-    Object.assign(d.style, { display: 'inline-block', overflow: 'hidden', height: '1em', lineHeight: '1em', verticalAlign: 'top' });
+    // rows are 1.25em tall: a full glyph of any font fits, so no sliver of the next digit shows
+    Object.assign(d.style, { display: 'inline-block', overflow: 'hidden', height: '1.25em', lineHeight: '1.25em', verticalAlign: 'top' });
     if (/\d/.test(ch)) {
       const col = document.createElement('span');
       col.style.display = 'block';
-      col.innerHTML = Array.from({ length: 20 }, (_, i) => `<span style="display:block;height:1em">${i % 10}</span>`).join('');
+      col.innerHTML = Array.from({ length: 20 }, (_, i) => `<span style="display:block;height:1.25em">${i % 10}</span>`).join('');
       d.dataset.to = ch;
       d.appendChild(col);
     } else {
@@ -107,7 +108,7 @@ export function odometer(el, t, t0, { gap = 0.07, f = 1.6, z = 0.6 } = {}) {
     const k = spring(t - (t0 + i * gap), f, z);
     const pos = lerp(0, target, k);
     const blur = Math.min(6, Math.abs(target * (1 - k)) * 0.8);
-    set(d.firstChild, { transform: `translateY(${(-pos).toFixed(4)}em)`, filter: `blur(${blur.toFixed(2)}px)` });
+    set(d.firstChild, { transform: `translateY(${(-pos * 1.25).toFixed(4)}em)`, filter: `blur(${blur.toFixed(2)}px)` });
   });
 }
 
@@ -126,8 +127,9 @@ export function sheen(target, t, t0, { dur = 0.9, base = '#f4f5f7', hi = '#fffff
   for (const p of parts) {
     const r = p.getBoundingClientRect();
     set(p, {
-      backgroundImage: image, backgroundSize: `${box.width.toFixed(1)}px ${box.height.toFixed(1)}px`, backgroundRepeat: 'no-repeat',
-      backgroundPosition: `${(box.left - r.left).toFixed(1)}px ${(box.top - r.top).toFixed(1)}px`,
+      // twice the line's height, centred on it, so descenders and tall glyphs are painted too
+      backgroundImage: image, backgroundSize: `${box.width.toFixed(1)}px ${(box.height * 2).toFixed(1)}px`, backgroundRepeat: 'no-repeat',
+      backgroundPosition: `${(box.left - r.left).toFixed(1)}px ${(box.top - r.top - box.height * 0.5).toFixed(1)}px`,
       webkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
     });
   }

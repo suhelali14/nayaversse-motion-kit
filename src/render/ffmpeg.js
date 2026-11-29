@@ -21,7 +21,7 @@ export function ffmpegPath() {
 /** Runs ffmpeg to the end. Resolves { code, stderr }; rejects only when it cannot start. */
 export function run(args, { timeoutMs = 0, input } = {}) {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpegPath(), ['-hide_banner', ...args], { stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
+    const p = spawn(ffmpegPath(), ['-hide_banner', ...args], { windowsHide: true, stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
     let stderr = '';
     p.stderr.on('data', (d) => { stderr += d; if (stderr.length > 200_000) stderr = stderr.slice(-100_000); });
     let timer = null;
@@ -40,14 +40,14 @@ export async function must(args, opts) {
 }
 
 export function version() {
-  const r = spawnSync(ffmpegPath(), ['-hide_banner', '-version'], { encoding: 'utf8' });
+  const r = spawnSync(ffmpegPath(), ['-hide_banner', '-version'], { windowsHide: true, encoding: 'utf8' });
   return r.status === 0 ? (r.stdout.split('\n')[0] || '').trim() : null;
 }
 
 let encCache = null;
 export function encoders() {
   if (encCache) return encCache;
-  const r = spawnSync(ffmpegPath(), ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+  const r = spawnSync(ffmpegPath(), ['-hide_banner', '-encoders'], { windowsHide: true, encoding: 'utf8' });
   encCache = new Set((r.stdout || '').split('\n').map((l) => l.trim().split(/\s+/)[1]).filter(Boolean));
   return encCache;
 }
@@ -95,7 +95,7 @@ export function shutterFilter(n, fps) {
 /** Frames in a video file, counted from its packets (fast: no decoding). */
 export function countFrames(file) {
   return new Promise((resolve) => {
-    const p = spawn(ffmpegPath(), ['-hide_banner', '-v', 'error', '-i', file, '-map', '0:v:0', '-c', 'copy', '-f', 'framecrc', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn(ffmpegPath(), ['-hide_banner', '-v', 'error', '-i', file, '-map', '0:v:0', '-c', 'copy', '-f', 'framecrc', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let n = 0;
     let rest = '';
     p.stdout.on('data', (d) => {

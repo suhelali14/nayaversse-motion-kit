@@ -11,7 +11,7 @@ import { availableEngines, engines, speak } from '../src/audio/tts.js';
 import { measure, normalize, sfxKinds, synthSfx } from '../src/audio/mix.js';
 import { addSound } from '../src/audio/soundtrack.js';
 import { ffmpegPath } from '../src/render/ffmpeg.js';
-import { createFilm, TEMPLATES } from '../src/cli/create.js';
+import { createFilm, guideText, TEMPLATES } from '../src/cli/create.js';
 import { checkPage, formatCheck } from '../src/qc/check.js';
 import { startPreview } from '../src/preview/preview.js';
 import { runMcp } from '../src/mcp/server.js';
@@ -22,13 +22,17 @@ import { listParts, showPart } from '../src/parts/catalog.js';
 import { listen, formatListen } from '../src/qc/listen.js';
 import { batch } from '../src/render/batch.js';
 import { brandFromUrl } from '../src/brand/brand.js';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { estimateSeconds, findSpec, formatMake, make, prepare, readSpec, sceneSheet, waitForMake } from '../src/film/make.js';
+import { plan as planFilm } from '../src/film/plan.js';
+import { describeScenes } from '../src/film/plan.js';
+import { speakLines } from '../src/audio/tts.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const [cmd, ...rest] = process.argv.slice(2);
 const args = { _: [] };
 // flags that never take a value, so `render --fresh film.html` keeps film.html as the page
-const FLAGS = new Set(['fresh', 'hw', 'keep-parts', 'no-verify', 'bench', 'json', 'help', 'open', 'no-install', 'clean']);
+const FLAGS = new Set(['fresh', 'hw', 'keep-parts', 'no-verify', 'bench', 'json', 'help', 'open', 'no-install', 'clean', 'no-sound', 'no-review', 'quiet', 'force', 'foreground', 'detach']);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--') && FLAGS.has(a.slice(2))) { args[a.slice(2)] = true; continue; }
@@ -42,6 +46,19 @@ for (let i = 0; i < rest.length; i++) {
 const json = (o) => console.log(JSON.stringify(o, null, 2));
 
 const HELP = `motion-kit <command>
+
+The short way: describe the film, get the film
+  make [film.json | folder] [--out film.mp4] [--preset draft|standard|master] [--no-sound] [--json] [--force] [--foreground]
+                                      a described film (scenes, words, colours in film.json) to a finished MP4:
+                                      voice, picture, score, effects, checks and one contact sheet, in one step
+  scenes                              the scenes a film.json can use, and what each one reads
+  wait [folder] [--timeout 100]       wait for a make that is still running; prints its summary, or progress and how long is left
+  build [film.json | folder]          only the voice and the page (then preview, check or render it yourself)
+  review <page.html | film.json> [--out sheet.jpg]   check + one small contact sheet (a frame per scene)
+  voice <lines.json> [--out voice/] [--lang en] [--voice name]
+                                      many lines at once: [{ "id": "a1", "text": "..." }]; kept until the words change
+  api                                 the kit on one page, for an AI assistant (read this, not the source)
+  guide [agents|custom|api]           the guides an AI assistant follows
 
 Start here
   brand <https://site> [--out film/brand.json]   name, description, colours, fonts and logo from a website
@@ -87,6 +104,21 @@ Make and render
                                       normalised, put on the film; also writes the mix and an effects-only stem
 `;
 
+/** What a wait came back with, in a line or two. */
+function printWait(r, a = {}) {
+  if (r.state === 'done' || (r.state === 'failed' && r.summary)) { if (a.json) json(r.summary); else console.log(formatMake(r.summary)); if (r.state === 'failed') process.exitCode = 1; return; }
+  if (r.state === 'failed') { console.log(`The film could not be made: ${r.error}`); process.exitCode = 1; return; }
+  if (r.state === 'running') {
+    const left = r.eta ? Math.max(20, r.eta - r.seconds) : null;
+    console.log(`Making the film in the background: ${r.step}, ${r.seconds} s so far${left ? `, about ${left > 90 ? `${Math.round(left / 60)} min` : `${left} s`} left` : ''}.`);
+    for (const n of r.notes || []) console.log(`  note: ${n}`);
+    console.log(`Next: npx @nayaverse/motion-kit wait   (waits up to 100 s each time; run it again until it prints the result${left ? `, about ${Math.max(1, Math.ceil(left / 100))} more` : ''}). Do nothing else in between.`);
+    return;
+  }
+  if (r.state === 'stopped') { console.log(`The make stopped before it finished (at: ${r.step}). Run make again: it keeps the recorded voice and the frames already rendered.`); process.exitCode = 1; return; }
+  console.log('No film is being made in this folder. Start one with: npx @nayaverse/motion-kit make');
+}
+
 const queryOf = (s) => Object.fromEntries((typeof s === 'string' ? s.split(',') : []).filter(Boolean).map((kv) => kv.split('=')));
 
 try {
@@ -116,6 +148,63 @@ try {
       d.bench = { secPerFrame1080: spf, estimateMinutes30s: est };
     }
     if (args.json) json(d);
+  } else if (cmd === 'make') {
+    const quiet = args.quiet || args.json || !process.stdout.isTTY;
+    const target = args._[0] || '.';
+    readSpec(findSpec(target)); // a description that needs fixing is reported now, before anything starts
+    // Run by an assistant (no terminal), a make would outlive the time its tool gives one command, and the
+    // assistant would then poll for it. So it starts in the background and this call only waits a while:
+    // no call lasts longer than about 100 seconds, and `wait` continues.
+    if ((args.detach || !process.stdout.isTTY) && !args.foreground) {
+      const t0 = Date.now();
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'make', ...process.argv.slice(3).filter((a) => a !== '--detach'), '--foreground', '--quiet'], { detached: true, stdio: 'ignore', windowsHide: true });
+      child.unref();
+      const sf = path.join(path.dirname(findSpec(target)), '.make.json');
+      for (let i = 0; i < 100; i++) { try { if (JSON.parse(fs.readFileSync(sf, 'utf8')).started >= t0 - 50) break; } catch { /* not written yet */ } await new Promise((r) => setTimeout(r, 100)); }
+      printWait(await waitForMake(target, { timeoutMs: Math.max(5, +(args.timeout || 100)) * 1000 }), args);
+      process.exit(process.exitCode || 0);
+    }
+    const s = await make({
+      force: Boolean(args.force),
+      target: args._[0] || '.', out: typeof args.out === 'string' ? args.out : null, preset: args.preset || 'standard', gl: args.gl || 'software', hw: Boolean(args.hw),
+      workers: args.workers || 'auto', sound: !args['no-sound'], review: !args['no-review'], fresh: Boolean(args.fresh), log: quiet ? () => {} : (m) => console.log(`  ${m}`),
+    }).catch((e) => { if (args.foreground) process.exit(1); throw e; });
+    if (args.json) json(s); else console.log(formatMake(s));
+    if (!s.ok) process.exitCode = 1;
+  } else if (cmd === 'wait') {
+    printWait(await waitForMake(args._[0] || '.', { timeoutMs: Math.max(5, +(args.timeout || 100)) * 1000 }), args);
+  } else if (cmd === 'build') {
+    const r = await prepare(findSpec(args._[0] || '.'), { log: () => {} });
+    console.log(`${r.page}\n  ${r.plan.duration} s: ${r.plan.scenes.map((s) => `${s.scene} ${s.start.toFixed(1)}-${(s.start + s.dur).toFixed(1)}`).join(' | ')}\n  voice: ${r.engine ? `${r.lines.length} lines (${r.engine}; ${r.recorded} recorded, ${r.kept} kept)` : 'none'}`);
+    for (const n of r.plan.notes) console.log(`  note: ${n}`);
+  } else if (cmd === 'scenes') {
+    console.log(describeScenes());
+  } else if (cmd === 'api') {
+    console.log(guideText('api'));
+  } else if (cmd === 'guide') {
+    console.log(guideText(args._[0] || 'agents'));
+  } else if (cmd === 'voice') {
+    if (!args._[0]) throw new Error('voice needs a file of lines: motion-kit voice lines.json   ([{ "id": "a1", "text": "Hello." }])');
+    const lines = JSON.parse(fs.readFileSync(args._[0], 'utf8'));
+    if (!Array.isArray(lines) || !lines.every((l) => l && l.id && l.text)) throw new Error('lines.json must be a list like [{ "id": "a1", "text": "Hello." }]');
+    const dir = typeof args.out === 'string' ? args.out : path.join(path.dirname(path.resolve(args._[0])), 'voice');
+    const r = await speakLines(lines, { dir, lang: args.lang, voice: args.voice, order: String(args.engines || 'edge,system').split(',') });
+    for (const x of r) console.log(`${x.id}  ${x.seconds} s  ${x.cached ? 'kept' : x.engine}  ${path.relative(process.cwd(), x.file)}`);
+    console.log(`${r.length} lines, ${r.reduce((a, x) => a + x.seconds, 0).toFixed(1)} s in all. Word times are beside each file (<id>.words.json).`);
+  } else if (cmd === 'review') {
+    let page = args._[0];
+    if (!page) throw new Error('review needs a page or a film.json: motion-kit review film/index.html');
+    let P = null;
+    if (/\.json$/i.test(page) || (fs.existsSync(page) && fs.statSync(page).isDirectory())) { const r = await prepare(findSpec(page), { log: () => {} }); page = r.page; P = r.plan; }
+    const c = await checkPage(page, { gl: args.gl || 'software', query: queryOf(args.query) });
+    console.log(formatCheck(c));
+    const out = typeof args.out === 'string' ? args.out : page.replace(/\.html?$/i, '') + '.sheet.jpg';
+    if (c.info?.duration > 0) {
+      // a described film: one frame per scene; any other page: frames evenly through it
+      P ||= c.info.cues && { scenes: Array.from({ length: Math.min(8, Math.max(4, Math.round(c.info.duration / 4))) }, (_, i, a) => ({ start: (c.info.duration * i) / a.length, dur: c.info.duration / a.length })) };
+      console.log(`Look at: ${await sceneSheet(page, P, path.resolve(out), { gl: args.gl || 'software' })}`);
+    }
+    if (!c.ok) process.exitCode = 1;
   } else if (cmd === 'render') {
     const page = args._[0];
     if (!page) throw new Error('render needs a page: motion-kit render film.html');
@@ -155,7 +244,7 @@ try {
   } else if (cmd === 'create') {
     const dir = args._[0];
     if (!dir) throw new Error(`create needs a folder name: motion-kit create my-film [--template ${Object.keys(TEMPLATES).join('|')}]`);
-    const r = createFilm(dir, { template: args.template || 'starter', install: !args['no-install'], from: args.from || null, log: (s) => console.log(s) });
+    const r = createFilm(dir, { template: args.template || 'film', install: !args['no-install'], from: args.from || null, log: (s) => console.log(s) });
     console.log(`\nCreated ${r.dir} from the ${r.template} template.\n`);
     console.log('Next:');
     console.log(`  1. Open the folder in your AI assistant (Claude Code, Codex, Cursor, Copilot, Gemini CLI, ...).`);
@@ -208,6 +297,7 @@ try {
   } else if (cmd === 'check') {
     const page = args._[0];
     if (!page) throw new Error('check needs a page: motion-kit check film/index.html');
+    if (/\.(mp4|mov|webm|mkv)$/i.test(page)) throw new Error('check reads a film page (film/index.html). For a finished video use: motion-kit verify film.mp4 (and listen for its sound).');
     const r = await checkPage(page, { gl: args.gl || 'software', query: queryOf(args.query) });
     if (args.json) json(r); else console.log(formatCheck(r));
     if (!r.ok) process.exitCode = 1;

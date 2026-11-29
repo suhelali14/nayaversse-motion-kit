@@ -14,7 +14,7 @@ import { measure } from '../audio/mix.js';
 /** Mono samples at `rate` Hz as a Float32Array. */
 function decode(file, rate = 16000) {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpegPath(), ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(ffmpegPath(), ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const chunks = [];
     p.stdout.on('data', (d) => chunks.push(d));
     p.on('close', (c) => (c === 0 ? resolve(new Float32Array(Buffer.concat(chunks).buffer.slice(0))) : reject(new Error(`could not read ${file}`))));

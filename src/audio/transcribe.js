@@ -17,7 +17,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export function whisperPython() {
   const tries = [process.env.MOTION_KIT_PYTHON && [process.env.MOTION_KIT_PYTHON], ['python'], ['python3'], ['py', '-3']].filter(Boolean);
   for (const [cmd, ...pre] of tries) {
-    const r = spawnSync(cmd, [...pre, '-c', 'import faster_whisper, numpy'], { stdio: 'ignore', timeout: 30_000 });
+    const r = spawnSync(cmd, [...pre, '-c', 'import faster_whisper, numpy'], { windowsHide: true, stdio: 'ignore', timeout: 30_000 });
     if (r.status === 0) return [cmd, ...pre];
   }
   return null;
@@ -45,7 +45,7 @@ export async function transcribe(input, { out = null, model = 'small', lang = nu
     const job = path.join(tmp, 'job.json');
     fs.writeFileSync(job, JSON.stringify({ wav, out: file, model, lang, prompt }));
     const [cmd, ...pre] = py;
-    const r = spawnSync(cmd, [...pre, path.join(HERE, 'whisper_words.py'), job], { encoding: 'utf8', timeout: 60 * 60_000, maxBuffer: 16 * 1024 * 1024 });
+    const r = spawnSync(cmd, [...pre, path.join(HERE, 'whisper_words.py'), job], { windowsHide: true, encoding: 'utf8', timeout: 60 * 60_000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) throw new Error(`Transcription failed: ${(r.stderr || '').trim().split('\n').slice(-3).join(' ')}`);
     const res = JSON.parse(r.stdout.trim().split('\n').pop());
     return { file, words: JSON.parse(fs.readFileSync(file, 'utf8')), device: res.device, lang: res.lang };

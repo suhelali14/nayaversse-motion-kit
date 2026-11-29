@@ -132,7 +132,7 @@ const sha = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
 function grayRegion(file, x, y, w, h, size = 0) {
   return new Promise((resolve) => {
     const vf = [`crop=${w}:${h}:${x}:${y}`, size ? `scale=${size}:-2` : null, 'format=gray'].filter(Boolean).join(',');
-    const p = spawn(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', vf, '-f', 'rawvideo', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', vf, '-f', 'rawvideo', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     const chunks = [];
     p.stdout.on('data', (d) => chunks.push(d));
     p.on('close', (c) => resolve(c === 0 ? Buffer.concat(chunks) : null));
@@ -203,7 +203,7 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
         : 'Call defineScene({ width, height, duration, fps, frame }) at the end of the page script, after everything it needs has loaded.');
       return finish();
     }
-    info = await page.evaluate(() => ({ width: window.SCENE.width, height: window.SCENE.height, duration: window.SCENE.duration, fps: window.SCENE.fps, cues: window.SCENE.cues ? window.SCENE.cues() : [] }));
+    info = await page.evaluate(() => ({ width: window.SCENE.width, height: window.SCENE.height, duration: window.SCENE.duration, fps: window.SCENE.fps, cues: window.SCENE.cues ? window.SCENE.cues() : [], cuts: Array.isArray(window.SCENE.meta?.scenes) ? window.SCENE.meta.scenes.slice(1).map((s) => +s.start) : [] }));
     if (!(info.width > 0 && info.height > 0)) add('error', 'defineScene has no width and height.', 'Give the stage size in CSS pixels: 1920x1080 for 16:9, 1080x1920 for 9:16, 1080x1080 for square.');
     if (!(info.duration > 0)) add('error', 'defineScene has no duration.', 'Give the length in seconds: duration: 12.');
     if (info.duration > 600) add('warn', `The film is ${Math.round(info.duration)} s long.`, 'Long films are fine, but check the duration is in seconds, not frames.');
@@ -309,6 +309,16 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
     for (const [text, e] of lowc) {
       if (e.ratio < 1.9) add('warn', `"${text}" may be hard to read at ${e.times.slice(0, 4).join(', ')} s: about ${e.ratio.toFixed(1)}:1 against what is behind it.`, 'Darken what is behind it (a scrim or gradient), add a text shadow, change its colour, or move it to a calmer part of the frame.');
       else add('tip', `"${text}" has low contrast at ${e.times.slice(0, 4).join(', ')} s (about ${e.ratio.toFixed(1)}:1).`, 'A soft shadow or a darker area behind it would make it easier to read on a phone.');
+    }
+
+    // cuts: the first frames of each scene must already hold something (a film that declares its scenes)
+    for (const c of (info.cuts || []).filter((x) => x > 0 && x < info.duration - 0.2).slice(0, 24)) {
+      const t = +(c + 0.1).toFixed(3);
+      await page.evaluate(async (tt) => { await window.SCENE.frame(tt); }, t);
+      const shot = path.join(tmp, `cut-${t}.jpg`);
+      fs.writeFileSync(shot, await page.screenshot({ type: 'jpeg', quality: 92 }));
+      const g = await grayRegion(shot, 0, 0, Math.round(info.width * scale), Math.round(info.height * scale), 64);
+      if (g && stdev(g) < 5) add('warn', `Just after the cut at ${c} s the frame is nearly empty.`, 'Start the new scene with something already moving on screen: begin its entrance a little before the cut.');
     }
 
     // determinism: the same moments again, in a jumbled order, must come out the same

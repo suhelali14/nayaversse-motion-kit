@@ -13,6 +13,7 @@ export const KIT_VERSION = JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'packag
 export const KIT_NAME = JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'package.json'), 'utf8')).name;
 
 export const TEMPLATES = {
+  film: 'any size: a film described as scenes in film.json (hook, problem, reveal, features, finale). `make` builds it with voice and sound. The quickest way to a finished film.',
   starter: '16:9, 6 s: a light studio, one hero object, a headline. The cleanest place to start.',
   'app-explainer': '16:9, 12 s: a phone app explained in three steps, with taps and narration.',
   'product-film': '16:9, 8 s: a phone rises in a light studio; its screen counts up; a button is tapped.',
@@ -20,22 +21,24 @@ export const TEMPLATES = {
   'personal-intro': '9:16, 8 s: a person: name and role, skills, three pieces of work, a button.',
   'talking-reel': '9:16: your own phone video, captions on your words, a title, a name card, punch-ins, an end card. Add your clip with footage.',
 };
-const ALIASES = { blank: 'starter', explainer: 'app-explainer', product: 'product-film', reel: 'kinetic-reel', intro: 'personal-intro', footage: 'talking-reel', talking: 'talking-reel' };
+const ALIASES = { described: 'film', scenes: 'film', blank: 'starter', explainer: 'app-explainer', product: 'product-film', reel: 'kinetic-reel', intro: 'personal-intro', footage: 'talking-reel', talking: 'talking-reel' };
 
-export function templateName(name = 'starter') {
+export function templateName(name = 'film') {
   const t = ALIASES[name] || name;
   if (!TEMPLATES[t]) throw new Error(`No template "${name}". Choose one of: ${Object.keys(TEMPLATES).join(', ')}.`);
   return t;
 }
 
 /** The guide every AI assistant reads (the same text the MCP server serves). */
-export function guideText() {
-  return fs.readFileSync(path.join(KIT_DIR, 'guide', 'AGENTS.md'), 'utf8');
+export function guideText(topic = 'agents') {
+  const file = { agents: 'AGENTS.md', custom: 'CUSTOM.md', api: 'API.md' }[String(topic).toLowerCase()];
+  if (!file) throw new Error(`No guide "${topic}". Choose: agents (the short way), custom (hand-written films), api (every function on one page).`);
+  return fs.readFileSync(path.join(KIT_DIR, 'guide', file), 'utf8');
 }
 
 const START_HERE = (name, template) => `# ${name}
 
-A film made with motion-kit. The film is the page in \`film/index.html\`; it started from the "${template}" template.
+A film made with motion-kit, started from the "${template}" template. A described film is \`film/film.json\` (its scenes, words and colours); a hand-written one is the page \`film/index.html\`.
 
 ## Make it yours with an AI assistant
 
@@ -49,6 +52,7 @@ Using a chat app instead (Claude Desktop, or any app that supports MCP)? See "Th
 ## Or do it yourself
 
 \`\`\`
+npm run make       # a described film (film/film.json) to a finished video with sound, in out/
 npm run preview    # watch the film in your browser; it updates when you save
 npm run check      # find mistakes, with the fix for each
 npm run draft      # a quick, small video in out/draft.mp4
@@ -62,7 +66,7 @@ Keep this folder out of OneDrive, Dropbox or iCloud while rendering: syncing loc
  * Creates a film folder. Returns { dir, page, template, files, installed }.
  * from: what package.json depends on (default: this kit's version from npm).
  */
-export function createFilm(dir, { template = 'starter', install = true, from = null, log = () => {} } = {}) {
+export function createFilm(dir, { template = 'film', install = true, from = null, log = () => {} } = {}) {
   const t = templateName(template);
   const root = path.resolve(dir);
   if (fs.existsSync(root) && fs.readdirSync(root).length) throw new Error(`${root} already exists and is not empty. Choose a new folder name.`);
@@ -73,17 +77,21 @@ export function createFilm(dir, { template = 'starter', install = true, from = n
 
   const files = {
     'AGENTS.md': guideText(),
+    'guide/API.md': guideText('api'),
+    'guide/CUSTOM.md': guideText('custom'),
     // Claude Code and Gemini CLI read their own file names; both import AGENTS.md
     'CLAUDE.md': '@AGENTS.md\n',
     'GEMINI.md': '@./AGENTS.md\n',
     '.github/copilot-instructions.md': 'Read AGENTS.md in the project root and follow it: it explains how to make, check and render films with motion-kit.\n',
     'START-HERE.md': START_HERE(path.basename(root), t),
-    '.gitignore': 'node_modules/\nout/\nframes/\n*.parts/\n*.tmp.mp4\n.mk-sfx/\n',
+    '.gitignore': 'node_modules/\nout/\nframes/\n*.parts/\n*.tmp.mp4\n.mk-sfx/\n.make.json\n',
     'package.json': JSON.stringify({
       name,
       private: true,
       type: 'module',
       scripts: {
+        make: 'motion-kit make film',
+        'make:draft': 'motion-kit make film --preset draft',
         preview: 'motion-kit preview film/index.html',
         check: 'motion-kit check film/index.html',
         stills: 'motion-kit stills film/index.html --at 1,3,5 --out frames',

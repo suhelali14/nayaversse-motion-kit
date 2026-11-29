@@ -1,6 +1,6 @@
 {
   "name": "@nayaverse/motion-kit",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "The product video engine for developers and for anyone with an AI assistant: films made of code, previewed live, checked in plain words, and rendered crash-safe on any machine.",
   "type": "module",
   "license": "MIT",
@@ -43,7 +43,18 @@
     "./create": "./src/cli/create.js",
     "./soundtrack": "./src/audio/soundtrack.js",
     "./mcp": "./src/mcp/server.js",
-    "./parts": "./src/parts/index.js"
+    "./parts": "./src/parts/index.js",
+    "./listen": "./src/qc/listen.js",
+    "./world": "./src/studio/world.js",
+    "./batch": "./src/render/batch.js",
+    "./brand": "./src/brand/brand.js",
+    "./footage": "./src/footage/prepare.js",
+    "./matte": "./src/footage/matte.js",
+    "./score": "./src/audio/score.js",
+    "./film": "./src/film/make.js",
+    "./film/plan": "./src/film/plan.js",
+    "./math": "./src/math/index.js",
+    "./camera": "./src/camera/camera.js"
   },
   "files": [
     "bin",

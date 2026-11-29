@@ -14,7 +14,7 @@ test('create makes a folder any assistant can work in', () => {
   try {
     const r = createFilm(path.join(dir, 'My Film'), { template: 'reel', install: false });
     assert.equal(r.template, 'kinetic-reel');
-    for (const f of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'START-HERE.md', 'package.json', '.github/copilot-instructions.md', 'film/index.html']) {
+    for (const f of ['AGENTS.md', 'guide/API.md', 'guide/CUSTOM.md', 'CLAUDE.md', 'GEMINI.md', 'START-HERE.md', 'package.json', '.github/copilot-instructions.md', 'film/index.html']) {
       assert.ok(fs.existsSync(path.join(r.dir, f)), f);
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(r.dir, 'package.json'), 'utf8'));
@@ -38,11 +38,14 @@ test('the MCP server answers the protocol and keeps files inside the film folder
     assert.equal(init.serverInfo.name, 'motion-kit');
     assert.equal((await handle('initialize', { protocolVersion: '1999-01-01' })).protocolVersion, '2025-11-25');
     const { tools } = await handle('tools/list');
-    for (const t of ['guide', 'new_film', 'write_file', 'check', 'stills', 'preview', 'render', 'job_status', 'voice', 'sound']) assert.ok(tools.some((x) => x.name === t), t);
+    for (const t of ['guide', 'scenes', 'make_film', 'new_film', 'write_file', 'check', 'stills', 'preview', 'render', 'job_status', 'voice', 'sound']) assert.ok(tools.some((x) => x.name === t), t);
     assert.ok(tools.every((t) => t.inputSchema?.type === 'object' && t.description.length > 20));
     await assert.rejects(handle('nope'), (e) => e.code === -32601);
 
-    assert.match(textOf(await call('guide', {})), /`frame\(t\)` sets everything from `t` alone/);
+    assert.match(textOf(await call('guide', {})), /film\.json/);
+    assert.match(textOf(await call('guide', { topic: 'custom' })), /`frame\(t\)` sets everything from `t` alone/);
+    assert.match(textOf(await call('guide', { topic: 'api' })), /defineScene/);
+    assert.match(textOf(await call('scenes', {})), /finale/);
     assert.ok(!(await call('new_film', { name: 'shop' })).isError);
     assert.ok((await call('new_film', { name: '../escape' })).isError);
     assert.ok((await call('read_file', { film: 'shop', path: '../../x.txt' })).isError);

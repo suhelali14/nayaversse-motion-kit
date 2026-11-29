@@ -190,12 +190,17 @@ export async function renderVideo(opts) {
     const total = F1 - F0;
     const tStart = Date.now();
     let fresh = 0;
+    let step = -1;
+    const tty = Boolean(process.stdout.isTTY);
     const progress = () => {
       if (opts.progress === false) return;
       const el = (Date.now() - tStart) / 1000;
       const eta = fresh ? (el / fresh) * (total - done) : 0;
       // progress: a function receives { done, total, seconds, eta } instead of the terminal line
       if (typeof opts.progress === 'function') return opts.progress({ done, total, seconds: el, eta });
+      // a terminal gets a live line; a log or an AI assistant gets one line per quarter, since every
+      // line it is shown is read again on each later step
+      if (!tty) { const q = Math.floor((done / total) * 4); if (q === step) return; step = q; process.stdout.write(`${q * 25}% (${done}/${total} frames, ${el.toFixed(0)} s)\n`); return; }
       process.stdout.write(`\r${done}/${total} frames  ${el.toFixed(0)} s${fresh ? `  about ${(eta / 60).toFixed(1)} min left` : ''}    `);
     };
 
@@ -225,7 +230,7 @@ export async function renderVideo(opts) {
       const tmp = c.file.replace(/\.mp4$/, `.try${c.tries}.tmp.mp4`);
       const ff = spawn(ffmpegPath(), ['-hide_banner', '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps * c.n), '-i', '-',
         '-vf', shutterFilter(c.n, fps), '-r', String(fps), ...videoArgs({ crf: P.crf, preset: P.x264, hw }), '-an', '-movflags', '+faststart', tmp],
-      { stdio: ['pipe', 'ignore', 'pipe'] });
+      { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
       let errText = '';
       let broken = null;
       ff.on('error', (e) => { broken = e; });

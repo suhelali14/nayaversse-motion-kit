@@ -23,7 +23,7 @@ export function injectStyles({ accent = '#ff8a2a', tint = '#ffd2ad' } = {}) {
   .mk-kick { position: absolute; white-space: nowrap; font: italic 600 64px Playfair, serif; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.45); }
   .mk-kick b { color: ${accent}; font-weight: 600; }
   .mk-chip { position: absolute; display: flex; align-items: center; gap: 20px; padding: 20px 30px 20px 22px; border-radius: 26px; white-space: nowrap;
-    background: rgba(28,18,12,.42); border: 1px solid rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 20px 50px rgba(0,0,0,.35);
+    background: rgba(18,18,26,.46); border: 1px solid rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 20px 50px rgba(0,0,0,.35);
     backdrop-filter: blur(14px); font: 700 46px Jakarta, Inter, sans-serif; color: #fff; }
   .mk-chip .mk-ck { width: 52px; height: 52px; border-radius: 50%; background: ${accent}; display: grid; place-items: center; }
   .mk-btn { position: absolute; padding: 26px 64px; border-radius: 999px; white-space: nowrap; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.35);
@@ -98,7 +98,7 @@ export const pressedAt = (t, tPress) => t >= tPress + 0.05;
  * squash on the target. Returns true once pressed. cursor: an element with class mk-touch.
  * Set the target's text and size for time t first (use pressedAt), so the finger aims at its final box.
  */
-export function cursorPress(cursor, target, t, tPress, { stage = document.getElementById('stage'), from = [180, 260], W = 1080 } = {}) {
+export function cursorPress(cursor, target, t, tPress, { stage = document.getElementById('stage'), from = [180, 260], W = window.SCENE?.width || stage.offsetWidth || 1080 } = {}) {
   const r = target.getBoundingClientRect(), sr = stage.getBoundingClientRect(), sc = sr.width / W;
   const bx = (r.left + r.width / 2 - sr.left) / sc, by = (r.top + r.height / 2 - sr.top) / sc;
   const k = ease.outCubic(seg(t, tPress - 0.5, tPress - 0.04));
@@ -140,6 +140,7 @@ const vis = (objs, on) => objs.forEach((o) => { o.visible = on; });
 /**
  * Coins orbiting a person on a tilted ring, some passing in front and some behind.
  * set(t, t0) places them; list is what to pass to X.renderSplit(back, front, (o) => o.userData.front, list).
+ * The coins live in world space (they are added to the scene): do not put them under a moved or scaled parent.
  */
 export function orbit(S, X, { icons = ['rocket', 'code', 'play', 'star'], radius = 1.3, center = [0, -0.32, 0], tilt = [-1.36, 0, 0.12], speed = 0.9, coinR = 0.2 } = {}) {
   const { THREE, scene } = S;
@@ -157,7 +158,7 @@ export function orbit(S, X, { icons = ['rocket', 'code', 'play', 'star'], radius
     set(t, t0, { spin = 0.15 } = {}) {
       const open = clamp(springs.soft(t - t0), 0, 1.08);
       group.scale.setScalar(open);
-      group.rotation.y = t * spin;
+      group.rotation.y = Math.max(0, t - t0) * spin;
       group.updateMatrixWorld();
       for (const o of items) {
         const a = o.userData.ph + (t - t0) * speed;

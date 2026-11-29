@@ -10,7 +10,7 @@ const GB = 1024 ** 3;
 
 /** NVIDIA GPUs from nvidia-smi: [{ name, vramGB, driver }], or [] when there is none. */
 function nvidia() {
-  const r = spawnSync('nvidia-smi', ['--query-gpu=name,memory.total,driver_version', '--format=csv,noheader,nounits'], { encoding: 'utf8', timeout: 8000 });
+  const r = spawnSync('nvidia-smi', ['--query-gpu=name,memory.total,driver_version', '--format=csv,noheader,nounits'], { windowsHide: true, encoding: 'utf8', timeout: 8000 });
   if (r.status !== 0 || !r.stdout) return [];
   return r.stdout.trim().split('\n').map((l) => {
     const [name, mem, driver] = l.split(',').map((x) => x.trim());
@@ -21,16 +21,16 @@ function nvidia() {
 /** Other graphics adapters, by name only (their memory is not reported reliably). */
 function otherGpus() {
   if (process.platform === 'win32') {
-    const r = spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name'], { encoding: 'utf8', timeout: 15000 });
+    const r = spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name'], { windowsHide: true, encoding: 'utf8', timeout: 15000 });
     return (r.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean).map((name) => ({ name, vramGB: null, vendor: /nvidia/i.test(name) ? 'nvidia' : /amd|radeon/i.test(name) ? 'amd' : /intel/i.test(name) ? 'intel' : 'other' }));
   }
   if (process.platform === 'darwin') {
-    const r = spawnSync('system_profiler', ['SPDisplaysDataType'], { encoding: 'utf8', timeout: 15000 });
+    const r = spawnSync('system_profiler', ['SPDisplaysDataType'], { windowsHide: true, encoding: 'utf8', timeout: 15000 });
     const names = [...(r.stdout || '').matchAll(/Chipset Model: (.+)/g)].map((m) => m[1].trim());
     // Apple silicon shares system memory with the GPU
     return names.map((name) => ({ name, vramGB: /apple/i.test(name) ? Math.round(os.totalmem() / GB / 2) : null, vendor: /apple/i.test(name) ? 'apple' : 'other' }));
   }
-  const r = spawnSync('sh', ['-c', 'lspci 2>/dev/null | grep -Ei "vga|3d"'], { encoding: 'utf8', timeout: 8000 });
+  const r = spawnSync('sh', ['-c', 'lspci 2>/dev/null | grep -Ei "vga|3d"'], { windowsHide: true, encoding: 'utf8', timeout: 8000 });
   return (r.stdout || '').split('\n').filter(Boolean).map((l) => ({ name: l.replace(/^.*?: /, ''), vramGB: null, vendor: /nvidia/i.test(l) ? 'nvidia' : /amd|ati/i.test(l) ? 'amd' : /intel/i.test(l) ? 'intel' : 'other' }));
 }
 

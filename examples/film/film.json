@@ -1,0 +1,15 @@
+{
+  "size": "16:9",
+  "look": "midnight",
+  "brand": { "name": "Orbit", "tagline": "Every review, answered.", "accent": "#4f8cff", "accent2": "#9b5cff" },
+  "music": "score",
+  "mood": "dark",
+  "scenes": [
+    { "scene": "hook", "text": "Reviews pile up *faster than you can answer.*", "say": "Reviews pile up faster than you can answer." },
+    { "scene": "problem", "lines": ["Five apps.", "Forty tabs.", "No time."], "items": ["Maps", "Email", "Chat", "Social", "Sheets", "Calls"], "say": "Five apps. Forty tabs. No time." },
+    { "scene": "reveal", "kicker": "Meet", "screen": "dashboard", "say": "Meet Orbit." },
+    { "scene": "feature", "text": "Reply in *one tap.*", "visual": "flow", "data": { "title": "Reply", "steps": ["Read", "Draft", "Approve", "Send"], "done": "Reply sent" }, "say": "Reply in one tap." },
+    { "scene": "feature", "text": "See what *customers notice.*", "visual": "chart", "say": "See what customers notice." },
+    { "scene": "finale", "text": "One inbox. *Every review.*", "say": ["One inbox. Every review.", "Orbit. Every review, answered."] }
+  ]
+}

@@ -3,7 +3,7 @@
 // MCP server.
 import fs from 'node:fs';
 import path from 'node:path';
-import { filmLength } from '../render/ffmpeg.js';
+import { filmLength, must } from '../render/ffmpeg.js';
 import { mixSoundtrack, muxSound, normalize, sfxKinds, synthMusic } from './mix.js';
 import { score } from './score.js';
 import { clarity } from '../qc/listen.js';
@@ -32,9 +32,17 @@ export async function addSound({ film, cues = null, voice = null, voiceLines = n
   const bed = music === 'synth' || music === 'score'
     ? score({ duration, out: `${base}.music.wav`, mood, bpm, cuts: list.filter((c) => c.kind === 'whoosh').map((c) => c.t), hits: list.filter((c) => c.kind === 'riser').map((c) => c.t) }).out
     : music === 'bed' ? await synthMusic(`${base}.music.wav`, { duration, bpm: bpm || 100, mood }) : music;
-  const vo = voiceLines
+  let vo = voiceLines
     ? JSON.parse(fs.readFileSync(voiceLines, 'utf8')).map((l) => ({ file: path.resolve(path.dirname(path.resolve(voiceLines)), l.file), t: +l.t }))
     : voice;
+  // voice lines become one voice track, so the words are measured and kept clear the same way
+  if (Array.isArray(vo) && vo.length) {
+    const one = `${base}.voice.wav`;
+    const ins = vo.flatMap((l) => ['-i', l.file]);
+    const fl = vo.map((l, i) => `[${i}:a]aformat=channel_layouts=stereo,adelay=${Math.round(l.t * 1000)}|${Math.round(l.t * 1000)}[v${i}]`).join(';');
+    await must(['-v', 'error', '-y', ...ins, '-filter_complex', `${fl};${vo.map((_, i) => `[v${i}]`).join('')}amix=inputs=${vo.length}:normalize=0:dropout_transition=0,apad=whole_dur=${duration},atrim=0:${duration}[a]`, '-map', '[a]', '-ar', '48000', '-c:a', 'pcm_s16le', one]);
+    vo = one;
+  }
   const fxCues = list.filter((c) => sfxKinds.includes(c.kind)).map((c) => ({ t: c.t, kind: c.kind, gain: (CUE_GAIN[c.kind] ?? -12) + (c.gain || 0) }));
   let musicGain = vo ? -14 : -4;
   const doMix = () => mixSoundtrack({ voice: vo, music: bed, musicGain, duration, out: mix, stemOut: stem, musicOut: bed ? `${base}.music-heard.wav` : null, cues: fxCues });
