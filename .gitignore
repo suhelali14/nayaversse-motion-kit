@@ -1,0 +1,7 @@
+node_modules/
+*.parts/
+.mk-sfx/
+.mk-bench.mp4
+*.tmp.mp4
+out/
+stills/

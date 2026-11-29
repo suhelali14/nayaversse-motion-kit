@@ -1,0 +1,164 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Product film · motion-kit sample</title>
+<!--
+  A 16:9 product moment, 8 s, made only of code: a phone in a light studio with its own live screen.
+  The brand ("Orbit") and every figure are invented for the sample.
+
+  Beats
+   0.0  the phone rises out of the floor on a heavy spring, turning to a 3/4 angle (whoosh)
+   0.6  the headline rises out of a blur, word by word; "one tap" in the accent colour
+   1.8  a glass chip pops beside the phone: a new five-star review (pop)
+   2.4  on the screen the count rolls up to 1,240 and the bar fills with a moving shine (tick)
+   4.6  a finger comes in on a curve, presses the button (squish, ripple), the button turns green (click)
+   5.6  the phone turns slowly to show its depth while the camera pushes in
+   6.4  "Made with motion-kit" (chime)
+-->
+<style>
+  @font-face { font-family: Inter; src: url(/mk-fonts/inter.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #ececee; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: radial-gradient(120% 95% at 62% 38%, #fbfbfc 0%, #eeeef0 55%, #e1e1e5 100%); }
+  #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  #ov { position: absolute; inset: 0; pointer-events: none; font-family: Inter, sans-serif; }
+  #grain { position: absolute; inset: 0; opacity: 0.045; mix-blend-mode: overlay; pointer-events: none; }
+  .head { position: absolute; left: 150px; top: 352px; font-family: Jakarta, sans-serif; font-weight: 700; font-size: 104px; letter-spacing: -0.04em; line-height: 1.02; color: #16181d; white-space: nowrap; }
+  .head b { color: #c93a17; font-weight: 700; }
+  .chip { position: absolute; padding: 18px 28px 18px 22px; border-radius: 999px; background: rgba(255,255,255,0.74); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.95);
+          box-shadow: 0 22px 44px -22px rgba(22,24,29,0.45); font: 600 26px Inter, sans-serif; color: #16181d; white-space: nowrap; transform-origin: 0 50%; display: flex; gap: 14px; align-items: center; }
+  .chip .stars { color: #f09a00; letter-spacing: 0.06em; }
+  .touch { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; background: rgba(255,255,255,0.5); border: 2px solid rgba(255,255,255,0.95); box-shadow: 0 8px 22px rgba(0,0,0,0.2); }
+  .ripple { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.95); }
+  .tag { position: absolute; left: 154px; top: 612px; font: 500 30px Inter, sans-serif; color: #5b6069; white-space: nowrap; }
+  .tag b { font-weight: 700; color: #16181d; }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage"><canvas id="gl"></canvas><div id="ov"></div><div id="grain"></div></div>
+<script type="module">
+import { clamp, countUp, cue, defineScene, drift, ease, kf, lerp, pop, query, riseBlur, seg, split, spring, springs } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+
+const W = 1920, H = 1080, DUR = 8;
+await Promise.all([document.fonts.load('700 104px Jakarta'), document.fonts.load('600 26px Inter'), document.fonts.load('800 60px Jakarta')]);
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, fov: 26, look: 'light', quality: query('quality', 'mid') });
+const { THREE, scene, camera } = S;
+
+// ---- the phone's screen: a small app drawn in code, redrawn every frame ----
+const SW = 390, SH = 844, SS = 2;
+const sc = document.createElement('canvas'); sc.width = SW * SS; sc.height = SH * SS;
+const g = sc.getContext('2d'); g.scale(SS, SS);
+const screenTex = S.canvasTex(sc);
+const T = { count: 2.4, press: 5.0 };
+function rr(x, y, w, h, r, fill) { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); }
+function drawScreen(t) {
+  g.clearRect(0, 0, SW, SH);
+  rr(0, 0, SW, SH, 0, '#f5f5f7');
+  g.fillStyle = '#16181d'; g.font = '600 15px Inter'; g.fillText('9:41', 34, 34);
+  rr(SW / 2 - 58, 12, 116, 34, 17, '#050608');                           // the dynamic island
+  g.fillStyle = '#16181d'; g.font = '800 30px Jakarta'; g.fillText('Orbit', 26, 104);
+  g.fillStyle = '#6b707a'; g.font = '500 15px Inter'; g.fillText('This month', 26, 128);
+  // the card: a count that rolls up, and a bar that fills with a moving shine
+  rr(18, 150, SW - 36, 250, 26, '#ffffff');
+  g.fillStyle = '#6b707a'; g.font = '600 15px Inter'; g.fillText('Google reviews', 42, 190);
+  g.fillStyle = '#16181d'; g.font = '800 68px Jakarta'; g.fillText(countUp(1240, t, T.count, 1.5, (v) => Math.round(v).toLocaleString('en-IN')), 40, 268);
+  const fill = ease.outCubic(seg(t, T.count + 0.2, T.count + 1.7)) * 0.78;
+  rr(42, 312, SW - 84, 14, 7, '#ececef');
+  rr(42, 312, (SW - 84) * fill, 14, 7, '#c93a17');
+  if (fill > 0.02) {
+    const sx = 42 + (((t * 0.9) % 1) * 1.6 - 0.3) * (SW - 84) * fill;
+    const gr = g.createLinearGradient(sx - 40, 0, sx + 40, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.save(); g.beginPath(); g.roundRect(42, 312, (SW - 84) * fill, 14, 7); g.clip(); g.fillStyle = gr; g.fillRect(42, 312, (SW - 84) * fill, 14); g.restore();
+  }
+  g.fillStyle = '#6b707a'; g.font = '500 14px Inter'; g.fillText('78% of this month’s goal', 42, 360);
+  // three recent reviews, the first one arriving with the chip
+  const rows = [['Aarav', 5], ['Meera', 5], ['Kabir', 4]];
+  rows.forEach(([name, stars], i) => {
+    const k = i === 0 ? springs.ui(t - 1.8) : 1;
+    const y = 428 + i * 82 + (1 - clamp(k)) * 30;
+    g.globalAlpha = clamp(i === 0 ? (t - 1.8) / 0.25 : 1);
+    rr(18, y, SW - 36, 70, 20, '#ffffff');
+    rr(34, y + 15, 40, 40, 20, ['#d9cbbd', '#c9d6d2', '#d8d2e6'][i]);
+    g.fillStyle = '#16181d'; g.font = '600 16px Inter'; g.fillText(name, 88, y + 32);
+    g.fillStyle = '#f09a00'; g.font = '600 15px Inter'; g.fillText('★'.repeat(stars) + '☆'.repeat(5 - stars), 88, y + 54);
+    g.globalAlpha = 1;
+  });
+  // the button: squished on the press, then it becomes "Sent" in green
+  const press = t > T.press && t < T.press + 0.16 ? 1 - 0.05 * Math.sin(((t - T.press) / 0.16) * Math.PI) : 1;
+  const done = spring(t - T.press - 0.05, 2.4, 0.5);
+  g.save(); g.translate(SW / 2, 768); g.scale(press, press); g.translate(-SW / 2, -768);
+  rr(26, 736, SW - 52, 64, 32, t > T.press + 0.05 ? `rgb(${Math.round(lerp(22, 29, clamp(done)))}, ${Math.round(lerp(24, 125, clamp(done)))}, ${Math.round(lerp(29, 76, clamp(done)))})` : '#16181d');
+  g.fillStyle = '#ffffff'; g.font = '700 19px Inter'; g.textAlign = 'center';
+  g.fillText(t > T.press + 0.05 ? 'Sent ✓' : 'Ask for a review', SW / 2, 775);
+  g.textAlign = 'left'; g.restore();
+  screenTex.needsUpdate = true;
+}
+
+const phone = S.phone(screenTex);
+phone.scale.setScalar(1.18);
+scene.add(phone);
+const shadow = S.shadow(1.5, 0.6);
+const FLOOR = -1.02;
+
+// ---- overlays ----
+const head = S.el('<div class="head">Your shop,<br><b>one tap</b> away.</div>');
+const headParts = split(head);
+const chip = S.el('<div class="chip"><span class="stars">★★★★★</span><span>New review from Aarav</span></div>');
+const touch = S.el('<div class="touch"></div>');
+const ripple = S.el('<div class="ripple"></div>');
+const tag = S.el('<div class="tag">Made with <b>@nayaversse/motion-kit</b></div>');
+const tagParts = split(tag);
+
+// the camera: a slow push and a little orbit, always moving
+const camZ = kf([[0, 5.3], [8, 4.55, ease.inOutSine]]);
+const camX = kf([[0, -0.25], [8, 0.18, ease.inOutSine]]);
+
+cue(0.15, 'whoosh', 'the phone rises'); cue(1.8, 'pop', 'the review chip'); cue(T.count + 1.5, 'tick', 'the count lands');
+cue(T.press, 'click', 'the button press'); cue(6.4, 'chime', 'the tag line');
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  // the rise is fast: four shutter samples there, one elsewhere
+  samples: (t) => (t > 0.05 && t < 1.3 ? 4 : t > T.press - 0.1 && t < T.press + 0.25 ? 2 : 1),
+  frame(t) {
+    drawScreen(t);
+    const rise = springs.heavy(t - 0.05);
+    const [dx, dy, dr] = drift(t, 1.2);
+    phone.position.set(0.95 + dx, lerp(-2.4, 0.02, rise) + dy, 0);
+    phone.rotation.set(lerp(0.35, 0.04, spring(t - 0.05, 0.9, 0.7)) + dr * 0.3, lerp(-1.25, -0.38, spring(t - 0.05, 0.9, 0.72)) + kf([[5.6, 0], [8, 0.32, ease.inOutSine]])(t), lerp(0.18, 0.02, rise));
+    shadow.userData.under(phone, FLOOR, clamp(phone.position.y - FLOOR - 1.0));
+    shadow.material.opacity *= clamp(rise * 1.4);
+    camera.position.set(camX(t), 0.18, camZ(t));
+    camera.lookAt(0.35, 0.05, 0);
+
+    riseBlur(headParts, t, 0.6, { tOut: 7.35 });
+    // the chip rides beside the phone's top corner, popping in and floating
+    const cp = S.proj(phone, phone.userData.at(1.02, 0.14));
+    if (t >= 1.8) pop(chip, t, 1.8, { base: `translate(${cp[0].toFixed(1)}px, ${(cp[1] + Math.sin(t * 1.4) * 6).toFixed(1)}px)` });
+    else chip.style.opacity = '0';
+    chip.style.left = '0px'; chip.style.top = '0px';
+    if (t > 7.3) chip.style.opacity = String(1 - clamp((t - 7.3) / 0.3));
+
+    // the finger: in on a curve, a press (squish) and a ripple, then away
+    const bp = S.proj(phone, phone.userData.at(0.5, 768 / SH));
+    const k = ease.outCubic(seg(t, 4.55, T.press - 0.05));
+    const fx = lerp(bp[0] + 220, bp[0], k), fy = lerp(bp[1] + 160, bp[1], k) - Math.sin(k * Math.PI) * 60;
+    const sq = t > T.press - 0.02 && t < T.press + 0.16 ? 0.82 : 1;
+    touch.style.opacity = String(clamp((t - 4.55) / 0.2) * (1 - clamp((t - T.press - 0.4) / 0.25)));
+    touch.style.transform = `translate(${fx.toFixed(1)}px, ${fy.toFixed(1)}px) scale(${sq})`;
+    const rk = seg(t, T.press, T.press + 0.6);
+    ripple.style.opacity = String(t > T.press ? 0.85 * (1 - rk) : 0);
+    ripple.style.transform = `translate(${bp[0].toFixed(1)}px, ${bp[1].toFixed(1)}px) scale(${(1 + rk * 1.8).toFixed(3)})`;
+
+    riseBlur(tagParts, t, 6.4, { rise: 0.4, blur: 10, tOut: 7.45 });
+    S.grain(t);
+    S.render();
+  },
+});
+</script>
+</body>
+</html>

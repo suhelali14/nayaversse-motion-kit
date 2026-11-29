@@ -1,0 +1,60 @@
+{
+  "name": "@nayaversse/motion-kit",
+  "version": "0.1.0",
+  "description": "Films made of code: deterministic motion, a three.js product studio, and a crash-safe renderer that gives the same output on every machine.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Nayaversse",
+  "homepage": "https://github.com/suhelali14/nayaversse-motion-kit",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/suhelali14/nayaversse-motion-kit.git"
+  },
+  "keywords": [
+    "motion graphics",
+    "video",
+    "three.js",
+    "ffmpeg",
+    "playwright",
+    "claude",
+    "renderer",
+    "deterministic"
+  ],
+  "bin": {
+    "motion-kit": "bin/motion-kit.js"
+  },
+  "exports": {
+    "./core": "./src/core/index.js",
+    "./studio": "./src/studio/studio.js",
+    "./render": "./src/render/render.js",
+    "./audio": "./src/audio/mix.js",
+    "./tts": "./src/audio/tts.js",
+    "./qc": "./src/qc/verify.js",
+    "./doctor": "./src/doctor/doctor.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "examples",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "doctor": "node bin/motion-kit.js doctor --bench",
+    "samples": "node bin/motion-kit.js render examples/product-film/index.html --preset standard --out samples/product-film.mp4 && node bin/motion-kit.js render examples/kinetic-reel/index.html --preset standard --out samples/kinetic-reel.mp4"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+    "playwright-core": "^1.49.0",
+    "three": "^0.170.0"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.2.0"
+  }
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Kinetic reel · motion-kit sample</title>
+<!--
+  A 9:16 kinetic moment, 7 s, made only of code: a dark studio with light shafts and dust, a glass orb
+  with a glowing core, a chrome ring orbiting it, a number that rolls in, a word that slams, five
+  stars that turn gold one by one. The figures are invented for the sample.
+
+  Beats
+   0.0  dark; dust drifts; the shafts breathe; the orb fades up out of the dark (riser)
+   0.9  THIS MONTH tightens its spacing as it fades in
+   1.2  1,240 rolls in like an odometer, rightmost digit first (impact as it lands; the core flashes)
+   2.0  REVIEWS rises letter by letter
+   3.0  five stars spring in around the orb and turn gold one after another (pop each)
+   4.6  MORE. slams in, accent colour, and a sheen sweeps across it (impact)
+   6.2  everything drifts on; the camera keeps pushing
+-->
+<style>
+  @font-face { font-family: Inter; src: url(/mk-fonts/inter.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Jakarta; src: url(/mk-fonts/jakarta.woff2) format('woff2'); font-weight: 200 800; font-display: block; }
+  html, body { margin: 0; overflow: hidden; background: #07080b; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: radial-gradient(90% 60% at 50% 42%, #1a1410 0%, #0b0b0e 55%, #050507 100%); }
+  #fx { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+  #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+  #ov { position: absolute; inset: 0; pointer-events: none; font-family: Inter, sans-serif; color: #f4f5f7; }
+  #grain { position: absolute; inset: 0; opacity: 0.07; mix-blend-mode: overlay; pointer-events: none; }
+  .shaft { position: absolute; top: -200px; width: 260px; height: 1500px; transform-origin: 50% 0; background: linear-gradient(180deg, rgba(255,170,110,0.16), rgba(255,170,110,0)); filter: blur(30px); }
+  .kicker { position: absolute; left: 0; right: 0; top: 300px; text-align: center; font: 600 30px Inter, sans-serif; color: #ff9a4d; white-space: nowrap; }
+  .num { position: absolute; left: 0; right: 0; top: 350px; text-align: center; font: 800 236px Jakarta, sans-serif; letter-spacing: -0.05em; line-height: 1; white-space: nowrap; text-shadow: 0 0 60px rgba(255,140,70,0.25); }
+  .word { position: absolute; left: 0; right: 0; top: 610px; text-align: center; font: 700 64px Jakarta, sans-serif; letter-spacing: 0.08em; white-space: nowrap; color: #e9eaee; }
+  .more { position: absolute; left: 0; right: 0; top: 1420px; text-align: center; font: 800 210px Jakarta, sans-serif; letter-spacing: -0.04em; line-height: 1; white-space: nowrap; color: #ff7a1a; }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="fx"></canvas>
+  <div class="shaft" id="s1" style="left:200px"></div><div class="shaft" id="s2" style="left:520px"></div><div class="shaft" id="s3" style="left:760px"></div>
+  <canvas id="gl"></canvas><div id="ov"></div><div id="grain"></div>
+</div>
+<script type="module">
+import { clamp, cue, defineScene, drift, ease, kf, lerp, odometer, prepareOdometer, query, riseBlur, scatter, seg, sheen, slam, split, spring } from '/mk/core/index.js';
+import { makeStudio } from '/mk/studio/studio.js';
+
+const W = 1080, H = 1920, DUR = 7, ACCENT = query('accent', '#ff7a1a');
+await Promise.all([document.fonts.load('800 236px Jakarta'), document.fonts.load('600 30px Inter')]);
+const S = await makeStudio({ W, H, dpr: devicePixelRatio, fov: 30, look: 'dark', quality: query('quality', 'mid'), accent: ACCENT });
+const { THREE, scene, camera } = S;
+
+const orb = S.orb(0.5, ACCENT);
+scene.add(orb);
+const ring = S.ring(0.82, 0.014);
+scene.add(ring);
+const ring2 = S.ring(1.02, 0.006, Math.PI * 1.35);
+scene.add(ring2);
+const stars = Array.from({ length: 5 }, () => { const s = S.star(0.12); scene.add(s); return s; });
+
+// dust: stable points drawn on a 2D canvas, a few big soft out-of-focus specks among them
+const fx = document.getElementById('fx');
+fx.width = W * devicePixelRatio; fx.height = H * devicePixelRatio;
+const fg = fx.getContext('2d'); fg.scale(devicePixelRatio, devicePixelRatio);
+const dust = scatter(140, 11, [W, H, 1]);
+
+const ov = S.el('<div></div>');
+const kicker = S.el('<div class="kicker">THIS MONTH</div>');
+const num = S.el('<div class="num"></div>');
+prepareOdometer(num, '1,240');
+const word = S.el('<div class="word">REVIEWS</div>');
+const wordParts = split(word, { chars: true });
+const more = S.el('<div class="more">MORE.</div>');
+const moreParts = split(more, { chars: true });
+void ov;
+
+const camZ = kf([[0, 4.6], [7, 3.9, ease.inOutSine]]);
+cue(0, 'riser', 'out of the dark'); cue(1.55, 'impact', 'the number lands'); cue(4.6, 'impact', 'MORE.');
+for (let i = 0; i < 5; i++) cue(3.0 + i * 0.16, 'pop', `star ${i + 1}`);
+
+defineScene({
+  width: W, height: H, duration: DUR, fps: 30,
+  samples: (t) => (t > 1.15 && t < 1.7) || (t > 4.55 && t < 5.0) ? 3 : 1,
+  frame(t) {
+    // the dark room: dust drifting, shafts breathing
+    fg.clearRect(0, 0, W, H);
+    for (const [x, y, z, r] of dust) {
+      const px = x + W / 2 + Math.sin(t * 0.3 + r * 20) * 18, py = ((y + H / 2 - t * (10 + r * 18)) % H + H) % H;
+      const big = r > 0.93;
+      fg.globalAlpha = (big ? 0.12 : 0.35) * (0.5 + 0.5 * Math.sin(t * 1.3 + r * 40));
+      fg.fillStyle = '#ffd9b8';
+      fg.beginPath(); fg.arc(px, py, big ? 10 + r * 8 : 1.2 + r * 1.6, 0, Math.PI * 2); fg.fill();
+    }
+    fg.globalAlpha = 1;
+    ['s1', 's2', 's3'].forEach((id, i) => { const e = document.getElementById(id); e.style.opacity = String(0.55 + 0.45 * Math.sin(t * 0.8 + i * 2)); e.style.transform = `rotate(${(-14 + i * 12 + Math.sin(t * 0.4 + i) * 2).toFixed(2)}deg)`; });
+
+    // the orb: up out of the dark, its core flashing as the number lands
+    const appear = ease.outCubic(seg(t, 0, 1.0));
+    const [dx, dy] = drift(t, 2);
+    orb.position.set(dx, 0.05 + dy + lerp(-0.4, 0, appear), 0);
+    orb.scale.setScalar(lerp(0.7, 1, spring(t, 1.1, 0.7)));
+    const flash = Math.exp(-Math.max(0, t - 1.55) * 3) * (t > 1.55 ? 1 : 0);
+    orb.userData.glow(clamp(0.25 + 0.75 * flash + 0.1 * Math.sin(t * 2)));
+    // the rings spring open from flat, then keep turning
+    const open = spring(t - 0.4, 1.0, 0.6);
+    ring.rotation.set(lerp(Math.PI / 2, 1.2, open), t * 0.5, 0.3);
+    ring.position.copy(orb.position);
+    ring2.rotation.set(lerp(Math.PI / 2, 1.45, open), -t * 0.35, -0.5);
+    ring2.position.copy(orb.position);
+    // five stars spring in on an arc under the orb and turn gold one after another
+    stars.forEach((s, i) => {
+      const t0 = 3.0 + i * 0.16;
+      const k = spring(t - t0, 2.2, 0.45);
+      const a = Math.PI * (1.15 + (i / 4) * 0.7);
+      s.position.set(orb.position.x + Math.cos(a) * 1.05, orb.position.y - 0.55 + Math.sin(a) * 0.25 - (1 - clamp(k)) * 0.4, 0.3);
+      s.scale.setScalar(Math.max(0.0001, k));
+      s.rotation.set(0.2, (1 - clamp(k)) * 3 + Math.sin(t + i) * 0.2, 0);
+      s.userData.tint(clamp((t - t0 - 0.15) / 0.3));
+    });
+    camera.position.set(Math.sin(t * 0.3) * 0.15, 0.05, camZ(t));
+    camera.lookAt(0, -0.05, 0);
+
+    // the type
+    const kk = ease.outExpo(seg(t, 0.9, 1.7));
+    Object.assign(kicker.style, { opacity: String(kk), letterSpacing: `${lerp(0.7, 0.32, kk).toFixed(3)}em`, filter: `blur(${((1 - kk) * 8).toFixed(1)}px)` });
+    num.style.opacity = String(clamp((t - 1.15) / 0.2));
+    odometer(num, t, 1.15);
+    riseBlur(wordParts, t, 2.0, { gap: 0.04, rise: 0.6, blur: 12 });
+    slam(moreParts, t, 4.6);
+    if (t > 5.2) sheen(more, t, 5.25, { base: ACCENT, hi: '#ffe0c2' });
+    S.grain(t);
+    S.render();
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// motion-kit: render films made of code, the same on every machine.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { doctor, estimate } from '../src/doctor/doctor.js';
+import { PRESETS, renderSheet, renderStills, renderVideo } from '../src/render/render.js';
+import { verify } from '../src/qc/verify.js';
+import { availableEngines, engines, speak } from '../src/audio/tts.js';
+import { measure, normalize, sfxKinds, synthSfx } from '../src/audio/mix.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const [cmd, ...rest] = process.argv.slice(2);
+const args = { _: [] };
+for (let i = 0; i < rest.length; i++) {
+  const a = rest[i];
+  if (a.startsWith('--')) {
+    const [k, v] = a.slice(2).split('=');
+    args[k] = v ?? (rest[i + 1] && !rest[i + 1].startsWith('--') ? rest[++i] : true);
+  } else args._.push(a);
+}
+const json = (o) => console.log(JSON.stringify(o, null, 2));
+
+const HELP = `motion-kit <command>
+
+  doctor [--bench]                    this machine, its tier, and how long renders take here
+  render <page.html> [--out film.mp4] [--preset draft|standard|master] [--gl software|gpu] [--hw]
+         [--workers N] [--from s] [--to s] [--audio track.wav] [--fresh] [--no-verify] [--query k=v,k=v]
+         [--size 1080x1920 --fps 30 for pages that do not declare them] [--mount /url/=C:/dir/,/f.woff2=C:/f.woff2]
+  stills <page.html> --at 1,2.5,4 [--out dir] [--preset master]
+  sheet  <page.html> [--out sheet.jpg] [--step 0.5]
+  verify <film.mp4>                   size, fps, frames, colour tags, black/frozen frames, loudness
+  say    "text" --out voice.wav [--lang hi] [--voice name] [--engines edge,system]
+  voices                              which speech engines work here
+  sfx    <kind> --out file.wav        a sound effect made in code: ${sfxKinds.join(', ')}
+  loudness <file> [--normalize out.wav] [--lufs -16] [--tp -1.5]
+`;
+
+const queryOf = (s) => Object.fromEntries((typeof s === 'string' ? s.split(',') : []).filter(Boolean).map((kv) => kv.split('=')));
+
+try {
+  if (!cmd || cmd === 'help' || cmd === '--help') {
+    console.log(HELP);
+  } else if (cmd === 'doctor') {
+    const d = await doctor();
+    const { hw, tier } = d;
+    console.log(`Machine   ${hw.cpu}, ${hw.cores} threads, ${hw.ramGB} GB RAM (${hw.freeGB} GB free)`);
+    console.log(`Graphics  ${hw.gpus.map((g) => `${g.name}${g.vramGB ? ` (${g.vramGB} GB)` : ''}`).join('; ') || 'none found'}`);
+    console.log(`ffmpeg    ${d.ffmpeg || 'NOT FOUND: install ffmpeg or set MOTION_KIT_FFMPEG'}`);
+    console.log(`Encoder   ${d.hardwareEncoder ? `${d.hardwareEncoder} works (use --hw)` : 'x264 on the CPU (no working hardware encoder)'}`);
+    console.log(`Tier      ${tier.label}: ${tier.note}`);
+    console.log(`Defaults  --preset ${tier.preset} --gl ${tier.gl}${tier.hw ? ' --hw' : ''}`);
+    if (args.bench) {
+      const bench = path.join(HERE, '..', 'examples', 'product-film', 'index.html');
+      const t0 = Date.now();
+      const out = path.join(process.cwd(), '.mk-bench.mp4');
+      const r = await renderVideo({ page: bench, out, preset: 'standard', gl: args.gl || tier.gl, to: 2, workers: 1, verify: false, fresh: true, log: () => {} });
+      fs.rmSync(out, { force: true });
+      const spf = (Date.now() - t0) / 1000 / r.frames;
+      const est = estimate({ secPerFrame1080: spf, seconds: 30, workers: 1 });
+      console.log(`Bench     ${spf.toFixed(2)} s per 1080p frame (${args.gl || tier.gl} GL)`);
+      console.log(`A 30 s film here, one worker: draft about ${est.draft} min, standard ${est.standard} min, master (4K) ${est.master} min`);
+      d.bench = { secPerFrame1080: spf, estimateMinutes30s: est };
+    }
+    if (args.json) json(d);
+  } else if (cmd === 'render') {
+    const page = args._[0];
+    if (!page) throw new Error('render needs a page: motion-kit render film.html');
+    const r = await renderVideo({
+      page, out: args.out || page.replace(/\.html?$/i, '') + '.mp4', preset: args.preset || 'standard', gl: args.gl || 'software', hw: Boolean(args.hw),
+      workers: args.workers || 'auto', from: args.from != null ? +args.from : undefined, to: args.to != null ? +args.to : undefined,
+      ...(args.size ? { width: +String(args.size).split('x')[0], height: +String(args.size).split('x')[1] } : {}), ...(args.fps ? { fps: +args.fps } : {}),
+      mounts: Object.fromEntries((typeof args.mount === 'string' ? args.mount.split(',') : []).filter(Boolean).map((m) => { const i = m.indexOf('='); return [m.slice(0, i), m.slice(i + 1)]; })),
+      audio: args.audio, fresh: Boolean(args.fresh), verify: !args['no-verify'], query: queryOf(args.query), keepParts: Boolean(args['keep-parts']),
+    });
+    const v = await verify(r.file);
+    if (v.problems.length) console.log(`Check: ${v.problems.join('; ')}`); else console.log('Check: passed');
+  } else if (cmd === 'stills') {
+    const files = await renderStills({ page: args._[0], times: String(args.at || '1').split(',').map(Number), outDir: args.out || 'stills', preset: args.preset || 'master', gl: args.gl || 'software', query: queryOf(args.query) });
+    files.forEach((f) => console.log(f));
+  } else if (cmd === 'sheet') {
+    console.log(await renderSheet({ page: args._[0], out: args.out || 'sheet.jpg', step: +(args.step || 0.5), gl: args.gl || 'software', query: queryOf(args.query) }));
+  } else if (cmd === 'verify') {
+    json(await verify(args._[0]));
+  } else if (cmd === 'voices') {
+    for (const [name, e] of Object.entries(engines)) console.log(`${e.available() ? 'yes' : 'no '}  ${name.padEnd(11)} ${e.label}`);
+    console.log(`Tried in order: ${availableEngines().join(', ') || 'none'} (ElevenLabs only when you ask for it with --engines elevenlabs)`);
+  } else if (cmd === 'say') {
+    const order = String(args.engines || 'edge,system').split(',');
+    const r = await speak(args._.join(' '), { out: args.out || 'voice.wav', order, lang: args.lang, voice: args.voice });
+    fs.writeFileSync(r.wav.replace(/\.wav$/, '.words.json'), JSON.stringify(r.words, null, 1));
+    console.log(`${r.wav} (${r.engine}), ${r.words.length} words${r.words[0]?.estimated ? ' (times estimated)' : ''}`);
+  } else if (cmd === 'sfx') {
+    console.log(await synthSfx(args._[0], args.out || `${args._[0]}.wav`, { duration: args.duration ? +args.duration : undefined }));
+  } else if (cmd === 'loudness') {
+    if (args.normalize) json(await normalize(args._[0], args.normalize, { lufs: +(args.lufs || -16), truePeak: +(args.tp || -1.5) }));
+    else json(await measure(args._[0]));
+  } else {
+    console.log(HELP);
+    process.exitCode = 1;
+  }
+} catch (e) {
+  console.error(`\nmotion-kit ${cmd}: ${e.message}`);
+  process.exitCode = 1;
+}
+void PRESETS;
