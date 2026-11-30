@@ -117,12 +117,28 @@ export async function runWebFilm(specUrl = query('film', 'film.json')) {
   // turned phone keeps its true proportions
   if (devices === '3d') stage.classList.add('mk-real-stage');
   const built = buildFilm({ spec, plan: P, T, W, H, stage, tl, cue, notes, custom, MK: runtime, style, rough, real: devices === '3d' });
+  // a business's counter card: printed once (with a real QR code from the kit's server), for the 3D card
+  // on the set and for any phone camera that scans it
+  let cardCanvas = null;
+  if (spec.card && typeof spec.card === 'object') {
+    let rows = null;
+    if (spec.card.url) {
+      try { rows = (await (await fetch(`/mk-qr?text=${encodeURIComponent(spec.card.url)}`)).json()).rows; } catch { notes.push('The card\'s QR code could not be made: it is printed without one.'); }
+    }
+    const { paintCard } = await import('./props.js');
+    const cs = getComputedStyle(stage);
+    cardCanvas = paintCard({ title: spec.brand?.name, ...spec.card }, rows, { accent: T.accent, display: cs.getPropertyValue('--display').trim() || 'sans-serif', text: cs.getPropertyValue('--font').trim() || 'sans-serif' });
+    const url = cardCanvas.toDataURL('image/png');
+    for (const el of stage.querySelectorAll('.mk-viewfinder .shot')) /** @type {HTMLElement} */ (el).style.backgroundImage = `url(${url})`;
+  }
   if (devices === '3d' && built?.groups) {
     try {
-      const { realDevices, realObjects } = await import('./real.js');
+      const { realDevices, realObjects, realSet } = await import('./real.js');
       await realDevices({ groups: built.groups, W, H, tl, look: T.dark ? 'dark' : 'studio', finish: spec.brand?.device || T.device || 'silver', ss: +query('ss', '') || null });
       // the named objects the kit can build in 3D, lit by the same studio (pictures stay pictures otherwise)
       if (!STYLES[style].rough && style !== 'toon') await realObjects({ stage, tl, look: T.dark ? 'dark' : 'studio', accent: T.accent });
+      // and the place they stand in, made from code: a shop counter, a café table, a desk
+      if (spec.set && spec.set !== 'studio') await realSet({ groups: built.groups, W, H, tl, look: T.dark ? 'dark' : 'studio', kind: spec.set, card: spec.card || null, cardCanvas, accent: T.accent });
     } catch (e) {
       notes.push(`The 3D devices could not start (${e instanceof Error ? e.message : String(e)}): they are drawn as HTML.`);
     }

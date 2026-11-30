@@ -7,6 +7,7 @@
 // product acts; a click causes the next screen on the same frame.
 import { buildScreen, statusBar } from './ui.js';
 import { makeDevice } from './devices.js';
+import { layoutSet } from './sets.js';
 import { parseFigure, figureAt, formatLike, STYLES, mixHex, styleSet } from './look.js';
 import { sketchify, sketchChart, sketchMark, sketchPaper } from './sketch.js';
 import { rng, parseEase } from './runtime.js';
@@ -107,6 +108,7 @@ export function enterWords(tl, words, at, style = 'blur', { ink = 'var(--ink)' }
   }
   if (style === 'lift') {
     // a line that answers another: it rises a little and comes up, unclipped, quickly settled
+    tl.set(words, { opacity: 0 }, 0);
     tl.fromTo(words, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.42, ease: 'power3.out', stagger: 0.035 }, at);
     return at + 0.035 * (n - 1) + 0.32;
   }
@@ -301,6 +303,12 @@ function worldRect(el, stage, W, H) {
   return { cx: (r.left - sr.left + r.width / 2) / k - W / 2, cy: (r.top - sr.top + r.height / 2) / k - H / 2, w: r.width / k, h: r.height / k };
 }
 
+/** The phone and the counter card beside it on the set, as one picture (world pixels at rest). */
+function cardShot(c, dev, G) {
+  const card = G.set.stand, floor = G.set.floorCss;
+  return unionRect([worldRect(dev.inner || dev.screen, c.stage, c.W, c.H), { cx: card.x, cy: floor - card.h / 2, w: card.w, h: card.h }]);
+}
+
 /** The box around several boxes. */
 function unionRect(rs) {
   const x0 = Math.min(...rs.map((r) => r.cx - r.w / 2)), x1 = Math.max(...rs.map((r) => r.cx + r.w / 2));
@@ -431,6 +439,8 @@ export function buildFilm(ctx) {
         G.devices[d.kind] = dev;
       }
     }
+    // the place they stand in (3D sets): its floor, scale and the counter card's spot, before any timing
+    if (ctx.real && G.world && spec.set && spec.set !== 'studio') G.set = layoutSet(Object.values(G.devices));
     // the scenes, each with its own flat layer for words
     G.scenes.forEach((sc) => {
       const hud = h('div', 'mk-hud');
@@ -617,7 +627,7 @@ const ALIASES = {
   demo: 'flow', interaction: 'flow', tap: 'flow',
   number: 'stat', figure: 'stat',
   finale: 'endcard', end: 'endcard', outro: 'endcard', logo: 'endcard', close: 'endcard',
-  brand: 'reveal', intro: 'reveal',
+  brand: 'reveal', intro: 'reveal', turn: 'hero', 'product-hero': 'hero',
   custom: 'html',
 };
 
@@ -668,7 +678,8 @@ export const RECIPES = {
         B.el.style.left = `${W * 0.1}px`;
         B.el.style.top = `${H / 2 - size * 0.6}px`;
         const end = enterWords(tl, B.words, t, i % 2 ? 'line' : style);
-        if (i < lines.length - 1) exitWords(tl, B.words, Math.max(end + readTime(ln) * 0.6, t + per - 0.22));
+        // gone before the next line arrives: two lines in one place never overlap
+        if (i < lines.length - 1) exitWords(tl, B.words, Math.min(Math.max(end + readTime(ln) * 0.6, t + per - 0.22), t + per - 0.32));
         else holdOrLeave(c, B.words, t1);
         t += per;
       });
@@ -766,6 +777,7 @@ export const RECIPES = {
     if (c.isFirstInGroup) entrance(tl, G, dev, t0, H, c);
     // the camera: frame the device, or the part asked for, and hold there while the screen acts
     const caption = s.text || s.kicker;
+    const card = null;
     const side = s.side || 'left';
     const room = caption && !s.focus ? (side === 'left' ? 0.17 : -0.17) * W : 0;
     // a dashboard on a big screen is read by a pointer: a figure, then the chart, point by point. A focus
@@ -774,9 +786,9 @@ export const RECIPES = {
     const reads = dev.kind !== 'phone' && !!chart && !caption && (!s.focus || /^(stats|chart)$/i.test(String(s.focus)));
     const focus = reads ? null : s.focus;
     // a dashboard that is read opens on the whole device, stand and all: the reading then moves in
-    const target = focus ? partRect(scr, dev, focus, c) : reads ? worldRect(dev.inner || dev.screen, c.stage, W, H) : deviceRect(dev, c);
+    const target = card && !focus ? cardShot(c, dev, G) : focus ? partRect(scr, dev, focus, c) : reads ? worldRect(dev.inner || dev.screen, c.stage, W, H) : deviceRect(dev, c);
     const fill = s.zoom ? Math.min(0.95, 0.5 * s.zoom) : focus ? 0.62 : caption ? 0.62 : 0.86;
-    const fr = frameFor(target, W, H, { fill, at: [room, focus ? 0 : H * 0.015] });
+    const fr = card && !focus ? frameFor(target, W, H, { fill: caption ? 0.64 : 0.78, at: [0, caption ? H * 0.13 : 0] }) : frameFor(target, W, H, { fill, at: [room, focus ? 0 : H * 0.015] });
     const move = Math.min((reads ? 0.9 : 1.2) * c.ST.pace, P.dur * 0.45);
     const camAt = t0 - (c.isFirstInGroup ? 0 : 0.12);
     tl.to(G.world, { x: fr.x, y: fr.y, scale: fr.scale, rotateX: c.ST.pitch * 0.5, rotateY: 0, duration: move, ease: c.ST.pace > 1 ? 'sine.inOut' : 'power2.inOut' }, camAt);
@@ -821,6 +833,8 @@ export const RECIPES = {
     showLayer(tl, dev, first, t0, 'cut');
     if (c.isFirstInGroup) entrance(tl, G, dev, t0, H, c);
     const caption = s.text || s.kicker;
+    // (the counter card stands well along the counter: a phone close-up leaves it whole, out of the shot)
+    const card = null;
     const tall = H > W;
     // a two-line caption on a wide frame splits around a phone held in the middle: the action on the
     // left, the payoff on the right as it lands, the words framing what the hand does
@@ -831,7 +845,8 @@ export const RECIPES = {
     // split: while only the first line is up the phone stands right of centre, beside it, so the frame
     // is never half empty; the payoff makes the room for itself when it lands (below)
     const frameOpts = tall ? { fill: caption ? 0.66 : 0.8, at: [0, caption ? H * 0.09 : 0] } : { fill: kind === 'phone' ? 0.86 : 0.66, at: [split ? W * 0.1 : at, H * 0.005] };
-    const fr = frameFor(deviceRect(dev, c), W, H, frameOpts);
+    const shot = card ? cardShot(c, dev, G) : deviceRect(dev, c);
+    const fr = frameFor(shot, W, H, card ? { ...frameOpts, fill: caption ? 0.64 : 0.78, at: [0, caption ? H * 0.13 : 0] } : frameOpts);
     // the move to this device starts just before the cut, so the scene's own time goes to the product acting
     const move = 0.85 * Math.min(1.25, c.ST.pace);
     const camAt = t0 - (c.isFirstInGroup ? 0 : 0.4);
@@ -859,7 +874,7 @@ export const RECIPES = {
     let LEAD = LEAD0, CHANGE = CHANGE0, WORK = WORK0;
     if (!isCursor && H > W) dot.style.cssText += 'width:58px;height:58px;margin:-29px 0 0 -29px';
     const working = (st) => !!((st.then || st.screen) && c.screensSpec[st.then || st.screen]?.success);
-    const cost = (st, k = 1) => (typeof st === 'string' ? CHANGE0 * k : st.tap ? (LEAD0 + 0.08 + (st.then || st.screen ? CHANGE0 : 0.2) + (working(st) ? WORK0 : 0)) * k : st.type ? Math.max(0.5, String(st.type.text ?? st.type).length / 16) : st.toast ? 0.55 : st.scroll ? 0.6 : +st.wait || 0);
+    const cost = (st, k = 1) => (typeof st === 'string' ? CHANGE0 * k : st.scan ? 1.25 + CHANGE0 * k : st.tap ? (LEAD0 + 0.08 + (st.then || st.screen ? CHANGE0 : 0.2) + (working(st) ? WORK0 : 0)) * k : st.type ? Math.max(0.5, String(st.type.text ?? st.type).length / 16) * k : st.toast ? 0.55 : st.scroll ? 0.6 : +st.wait || 0);
     const endsOnResult = acts.length && (() => { const L = acts[acts.length - 1]; const n = typeof L === 'string' ? L : L.then || L.screen; return !!(n && c.screensSpec[n]?.success); })();
     const lastHold = endsOnResult ? 1.0 : 0.7;
     // when the steps cannot fit at their own pace, they start as the camera settles and every step after
@@ -881,6 +896,45 @@ export const RECIPES = {
       LEAD = LEAD0 * k; CHANGE = CHANGE0 * k; WORK = WORK0 * k;
       if (typeof st === 'string') { const nx = c.ensureScreen(dev, st); showLayer(tl, dev, nx, t, 'push', cur); nx.intro(tl, t + 0.1, { count: !!nx.spec.stats && !nx.spec.success }); nx.introduced = true; cur = nx; c.cue?.(t, 'swish'); t += CHANGE + read; continue; }
       if (st.wait) { t += +st.wait; continue; }
+      if (st.scan) {
+        // the phone's camera reads the counter card: a viewfinder over the screen, the code framed and read,
+        // its link offered, then the page it opens. The card's picture is the film's own printed card.
+        const vf = h('div', 'mk-viewfinder');
+        const shot = h('div', 'shot');
+        const box = h('div', 'box');
+        for (let k = 0; k < 4; k++) box.appendChild(h('i', `c c${k}`));
+        const line = h('i', 'scanline');
+        let host = '';
+        try { host = new URL(String(c.spec.card?.url || '')).host.replace(/^www\./, ''); } catch { host = ''; }
+        const chip = h('div', 'link');
+        chip.append(h('b', '', host || String(st.scan)), h('span', '', 'Open'));
+        vf.append(shot, box, line, chip);
+        dev.screen.appendChild(vf);
+        tl.set(vf, { opacity: 0 }, 0);
+        tl.fromTo(vf, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power1.out' }, t);
+        tl.fromTo(shot, { scale: 1.18, blur: 7 }, { scale: 1, blur: 0, duration: 0.7, ease: 'power2.out' }, t);
+        tl.fromTo(box, { scale: 1.25, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.6)' }, t + 0.35);
+        tl.fromTo(line, { yPercent: -40, opacity: 0 }, { yPercent: 340, opacity: 1, duration: 0.7, ease: 'sine.inOut' }, t + 0.3);
+        tl.to(line, { opacity: 0, duration: 0.15 }, t + 1.0);
+        tl.fromTo(chip, { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: 'power3.out' }, t + 0.85);
+        c.cue?.(t + 0.85, 'pop');
+        // the phone leans toward the card while it reads it
+        tl.to(dev.el, { rotateX: 9 * c.ST.tilt, duration: 0.5, ease: 'power2.out' }, t);
+        tl.to(dev.el, { rotateX: 1.5 * c.ST.tilt, duration: 0.6, ease: 'power2.inOut' }, t + 1.2);
+        const go = t + 1.25;
+        const then = st.then || st.screen;
+        if (then) {
+          const nx = c.ensureScreen(dev, then);
+          showLayer(tl, dev, nx, go, 'push', cur);
+          nx.intro(tl, go + 0.1, { count: false });
+          nx.introduced = true;
+          cur = nx;
+          if (firstAt == null) firstAt = go;
+        }
+        tl.to(vf, { opacity: 0, duration: 0.22, ease: 'power1.in' }, go);
+        t = go + CHANGE + read;
+        continue;
+      }
       if (st.tap) {
         const hit = cur.find(st.tap);
         if (hit) {
@@ -900,6 +954,9 @@ export const RECIPES = {
           tl.to(dot, { scale: 1, duration: 0.16, ease: 'power2.out' }, press + 0.09);
           if (hit.press) { tl.to(hit.press, { opacity: 0.16, duration: 0.08 }, press); tl.to(hit.press, { opacity: 0, duration: 0.2 }, press + 0.12); }
           tl.to(hit.el, { scale: 0.965, duration: 0.09, ease: 'power2.out' }, press);
+          // a chip fills when chosen; stars fill one after another
+          if (hit.kind === 'chip' && hit.fill) tl.fromTo(hit.fill, { opacity: 0 }, { opacity: 1, duration: 0.18, ease: 'power2.out' }, press);
+          if (hit.kind === 'rating' && hit.fills) hit.fills.forEach((f, k) => tl.fromTo(f, { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.26, ease: 'back.out(2.2)' }, press + k * 0.07));
           tl.to(hit.el, { scale: 1, duration: 0.22, ease: 'power2.out' }, press + 0.09);
           tl.to(dot, { opacity: 0, duration: 0.16, ease: 'power1.in' }, press + 0.14);
           c.cue?.(press, 'click');
@@ -938,7 +995,8 @@ export const RECIPES = {
         if (field?.value) {
           const full = String(o.text ?? '');
           const k = { n: 0 };
-          const dur = Math.max(0.5, full.length / 16);
+          // typed at a person's pace; quicker with the other steps when the scene is short
+          const dur = Math.max(0.5, full.length / 16) * (CHANGE / CHANGE0);
           tl.fromTo(k, { n: 0 }, { n: full.length, duration: dur, ease: 'none' }, t);
           const caret = h('span', 'caret');
           tl.live(t, t + dur + 0.45);
@@ -985,9 +1043,54 @@ export const RECIPES = {
     const pushAt = landAt != null ? (split ? landAt - 0.4 : landAt + 0.45) : null;
     const pushEnd = c.isLastInGroup ? t1 : t1 - 0.45;
     if (pushAt != null && pushEnd - pushAt >= 0.7) {
-      const fr2 = frameFor(deviceRect(dev, c), W, H, { ...frameOpts, at: split ? [0, frameOpts.at[1]] : frameOpts.at, fill: frameOpts.fill * 1.13 });
+      const fr2 = card ? { scale: fr.scale * 1.06, x: fr.x * 1.06, y: fr.y * 1.06 } : frameFor(deviceRect(dev, c), W, H, { ...frameOpts, at: split ? [0, frameOpts.at[1]] : frameOpts.at, fill: frameOpts.fill * 1.13 });
       tl.to(G.world, { x: fr2.x, y: fr2.y, scale: fr2.scale, duration: pushEnd - pushAt, ease: 'sine.inOut' }, pushAt);
     }
+  },
+
+  hero(c) {
+    const { tl, W, H, s, P, G } = c;
+    const t0 = P.start, t1 = P.start + P.dur;
+    const kind = pickDevice(c) || 'phone';
+    const dev = G.devices[kind];
+    if (!dev) return RECIPES.statement(c);
+    const name = s.screen || dev.current?.name;
+    if (name) {
+      const scr = c.ensureScreen(dev, name);
+      showLayer(tl, dev, scr, t0, 'cut');
+      // the screen is finished when it turns to face us: nothing loads in a hero shot
+      if (!scr.introduced) { scr.intro(tl, t0, { count: false, draw: false, rows: false }); scr.introduced = true; }
+    }
+    const card = G.set?.stand && c.spec.card ? G.set.stand : null;
+    const tall = H > W || !!card;
+    const caption = s.text || s.kicker;
+    const side = tall ? 'top' : s.side || (caption ? 'left' : 'center');
+    const at = side === 'left' ? 0.16 * W : side === 'right' ? -0.16 * W : 0;
+    let target = deviceRect(dev, c);
+    if (card) {
+      // the phone and the card on the counter beside it, as one picture
+      const floor = G.set.floorCss;
+      target = unionRect([worldRect(dev.inner || dev.screen, c.stage, W, H), { cx: card.x, cy: floor - card.h / 2, w: card.w, h: card.h }]);
+    }
+    const fr = frameFor(target, W, H, tall ? { fill: caption ? (card ? 0.66 : 0.6) : 0.78, at: [0, caption ? H * (card ? 0.15 : 0.1) : 0] } : { fill: 0.82, at: [at, H * 0.005] });
+    // the camera: a slow push for the whole shot (or a move from the last scene's devices)
+    if (c.isFirstInGroup) tl.fromTo(G.world, { x: fr.x * 0.93, y: fr.y * 0.93, scale: fr.scale * 0.93, rotateX: 0, rotateY: 0 }, { x: fr.x, y: fr.y, scale: fr.scale, duration: P.dur, ease: 'sine.out' }, t0);
+    else tl.to(G.world, { x: fr.x, y: fr.y, scale: fr.scale, rotateX: 0, rotateY: 0, duration: 0.9, ease: 'power2.inOut' }, t0 - 0.4);
+    blurOthers(tl, G, dev, t0 - 0.4, 0.9, true);
+    // real hardware rises out of the depth of the stage and turns from its back to its face; a drawn
+    // device only turns a little (seen from behind, a cut-out has nothing to show)
+    const tilt = c.ST.tilt;
+    const rest = (side === 'right' ? 16 : -16) * tilt;
+    const turn = Math.min(2.1, P.dur * 0.62);
+    const z = dev.spot?.z || 0;
+    if (c.real) {
+      tl.fromTo(dev.el, { y: H * 0.05, z: z - 420, rotateY: rest + 180, rotateX: 6 * tilt }, { y: 0, z, rotateY: rest, rotateX: 2 * tilt, duration: turn, ease: 'power3.inOut' }, t0);
+      tl.fromTo(dev.el, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: 'power1.out' }, t0);
+      c.cue?.(t0 + turn * 0.45, 'whoosh');
+    } else tl.fromTo(dev.el, { y: H * 0.3, rotateY: rest + 30, opacity: 0 }, { y: 0, rotateY: rest, opacity: 1, duration: 1.4, ease: 'power3.out' }, t0);
+    tl.to(dev.el, { rotateY: rest * 0.65, duration: Math.max(0.5, t1 - t0 - turn), ease: 'sine.inOut' }, t0 + turn);
+    if (dev.shadow) tl.fromTo(dev.shadow, { opacity: 0 }, { opacity: 1, duration: 0.8, ease: 'power2.out' }, t0 + turn * 0.5);
+    if (caption) captionBlock(c, side === 'center' ? 'left' : side, t0 + turn * 0.55, t1);
   },
 
   stat(c) {
@@ -1093,6 +1196,8 @@ function partRect(scr, dev, focus, c) {
 }
 
 function showLayer(tl, dev, scr, t, kind = 'cut', from = null) {
+  // any screen that is not a sheet clears a sheet's scrim
+  if (kind !== 'sheet' && dev.scrim) tl.to(dev.scrim, { opacity: 0, duration: 0.25, ease: 'power1.out' }, t);
   const L = scr.layer;
   const prev = from?.layer || null;
   if (prev === L) return;
@@ -1104,12 +1209,12 @@ function showLayer(tl, dev, scr, t, kind = 'cut', from = null) {
   const [sw, sh] = dev.native;
   if (kind === 'sheet') {
     // a card from the bottom, as tall as what it holds: the screen it came from stays in sight above it,
-    // pushed back and dimmed; a sheet that follows a sheet takes its place as the first one sinks away
+    // full size under a soft scrim (as an app shows a sheet); a sheet that follows a sheet takes its place
     const fromSheet = !!from?.sheet;
     const top = sheetTop(scr, sh);
     L.style.top = `${top}px`;
     L.style.borderRadius = '30px 30px 0 0';
-    L.style.boxShadow = '0 -14px 44px rgba(0,0,0,0.16)';
+    L.style.boxShadow = '0 -4px 22px rgba(0,0,0,0.08)';
     L.style.zIndex = String(fromSheet ? 7 : 6);
     L.classList.add('mk-sheet');
     scr.sheet = true;
@@ -1124,7 +1229,15 @@ function showLayer(tl, dev, scr, t, kind = 'cut', from = null) {
       tl.fromTo(body, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out' }, t + 0.06);
     } else {
       tl.fromTo(L, { y: sh - top + 40 }, { y: 0, duration: 0.5, ease: 'expo.out' }, t);
-      tl.to(prev, { scale: 0.94, y: 8, brightness: 0.78, duration: 0.5, ease: 'expo.out' }, t);
+      // never a filter or a shrink on the screen behind (they read as a grey shadow): a scrim over it
+      if (!dev.scrim) {
+        const scrim = document.createElement('div');
+        scrim.className = 'mk-scrim';
+        dev.screen.appendChild(scrim);
+        dev.scrim = scrim;
+        tl.set(scrim, { opacity: 0 }, 0);
+      }
+      tl.to(dev.scrim, { opacity: 1, duration: 0.45, ease: 'power2.out' }, t);
     }
     return;
   }

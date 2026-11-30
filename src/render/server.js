@@ -111,6 +111,18 @@ export function serve(root, { mounts = {}, port = 0, routes = {} } = {}) {
     let u;
     try { u = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
     if (Object.hasOwn(routes, u)) return routes[u](req, res);
+    // a QR code for any text (the qrcode package, MIT, error correction M), as rows of 0 and 1: a film
+    // prints a real code, so a phone can scan it off the screen
+    if (u === '/mk-qr') {
+      try {
+        const text = new URL(req.url, 'http://x').searchParams.get('text') || '';
+        const m = require('qrcode').create(text, { errorCorrectionLevel: 'M' }).modules;
+        const rows = [];
+        for (let r = 0; r < m.size; r++) { let row = ''; for (let c = 0; c < m.size; c++) row += m.get(r, c) ? '1' : '0'; rows.push(row); }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ text, rows }));
+      } catch { res.writeHead(400); return res.end(); }
+    }
     // the object library by name: /mk-objects/3d/money-bag.webp (a lit render) or /mk-objects/flat/money-bag.svg
     const ob = u.match(/^\/mk-objects\/(3d|flat)\/([a-z0-9-]+)\.(webp|svg)$/);
     if (ob) {

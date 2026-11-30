@@ -34,6 +34,12 @@ export const RECIPES = {
     aliases: ['demo', 'interaction'],
     seconds: 3.5,
   },
+  hero: {
+    about: 'One device alone: it rises out of the stage and turns from its back to its live screen (real 3D hardware), then settles while a caption lands beside it.',
+    fields: { screen: 'the screen it shows', device: 'which device (default: the screen\'s own)', text: 'caption, one or two lines', kicker: 'small label above', side: 'left | right: where the caption sits', stage: '"keep": stay with the last scene\'s devices' },
+    aliases: ['turn', 'product-hero'],
+    seconds: 3,
+  },
   stat: {
     about: 'One big figure that counts up and lands on exactly its text, with a label.',
     fields: { 'value': 'the figure as text: "₹2,48,500", "38%", "4.2x"', 'label': 'what it is', kicker: 'small label above' },
@@ -72,7 +78,7 @@ export function validate(spec) {
   const out = [];
   if (!spec || typeof spec !== 'object') return ['film.json must be an object: { "brand": { "name": ... }, "scenes": [ ... ] }'];
   // a misspelt field is reported, never silently ignored
-  const TOP = ['$schema', 'engine', 'size', 'fps', 'duration', 'look', 'style', 'devices', 'mood', 'music', 'voice', 'brand', 'app', 'screens', 'scenes'];
+  const TOP = ['$schema', 'engine', 'size', 'fps', 'duration', 'look', 'style', 'devices', 'set', 'card', 'mood', 'music', 'voice', 'brand', 'app', 'screens', 'scenes'];
   for (const k of Object.keys(spec)) if (!TOP.includes(k)) out.push(`"${k}" is not a film.json field. Fix: remove it${near(k, TOP) && lev(k, near(k, TOP)) <= 3 ? ` or use "${near(k, TOP)}"` : ''}.`);
   if (spec.size && !SIZES[spec.size]) out.push(`"size": "${spec.size}" is not a size. Fix: one of ${Object.keys(SIZES).join(', ')}.`);
   if (spec.style && !Object.hasOwn(STYLES, spec.style)) out.push(`"style": "${spec.style}" is not a style. Fix: one of ${Object.keys(STYLES).join(', ')}.`);
@@ -101,7 +107,7 @@ export function validate(spec) {
     if (Array.isArray(s.steps)) s.steps.forEach((st, k) => {
       const nm = typeof st === 'string' ? st : st?.then || st?.screen;
       if (nm && !screens[nm]) out.push(`${at}, step ${k + 1}: screen "${nm}" is not in app.screens.`);
-      if (st && typeof st === 'object' && !['tap', 'type', 'toast', 'wait', 'scroll', 'then', 'screen'].some((x) => x in st)) out.push(`${at}, step ${k + 1}: unknown step ${JSON.stringify(st).slice(0, 60)}. Fix: {"tap": "label", "then": "screen"}, {"type": {...}}, {"toast": "..."}, {"wait": 0.5}.`);
+      if (st && typeof st === 'object' && !['tap', 'type', 'toast', 'wait', 'scroll', 'scan', 'then', 'screen'].some((x) => x in st)) out.push(`${at}, step ${k + 1}: unknown step ${JSON.stringify(st).slice(0, 60)}. Fix: {"tap": "label", "then": "screen"}, {"type": {...}}, {"toast": "..."}, {"wait": 0.5}.`);
     });
     if (s.device && !DEVICE_KINDS.includes(s.device)) out.push(`${at}: "device": "${s.device}". Fix: one of ${DEVICE_KINDS.join(', ')}.`);
     if (s.transition && !TRANSITIONS.includes(s.transition)) out.push(`${at}: "transition": "${s.transition}". Fix: one of ${TRANSITIONS.join(', ')}.`);

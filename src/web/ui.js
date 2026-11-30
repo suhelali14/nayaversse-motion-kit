@@ -303,6 +303,13 @@ function listCard(spec, parts, { max = 6, foot = false, table = false } = {}) {
   return c;
 }
 
+/** A five-point star, outlined or filled (the colour is the text colour). */
+function starSvg(filled) {
+  const s = svgEl('svg', { viewBox: '0 0 24 24', width: 34, height: 34 });
+  s.appendChild(svgEl('path', { d: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.7l5.9-.8z', fill: filled ? 'currentColor' : 'none', stroke: 'currentColor', 'stroke-width': filled ? 0 : 1.6, 'stroke-linejoin': 'round' }));
+  return s;
+}
+
 function chartCard(spec, parts, figures = []) {
   const C0 = typeof spec === 'object' ? spec : {};
   let C = C0;
@@ -599,6 +606,39 @@ function buildPhone(el, spec, parts, brand) {
     body.appendChild(g);
   }
   if (spec.chart) { const c = chartCard(spec.chart, parts); c.style.height = '210px'; body.appendChild(c); }
+  if (spec.rating) {
+    // stars to tap: empty outlines that fill one after another when tapped (a tap on "stars" or on the label)
+    const R = Array.isArray(spec.rating) ? { label: spec.rating[0], value: spec.rating[1] ?? 5 } : typeof spec.rating === 'object' ? spec.rating : { label: String(spec.rating), value: 5 };
+    const card = h('div', 'card rating');
+    if (R.label) card.appendChild(h('div', 'k', String(R.label)));
+    const row = h('div', 'stars');
+    const fills = [];
+    for (let i = 0; i < 5; i++) {
+      const st = h('span', 'star');
+      st.appendChild(starSvg(false));
+      const f = h('span', 'fill');
+      f.appendChild(starSvg(true));
+      st.appendChild(f);
+      row.appendChild(st);
+      if (i < Math.max(0, Math.min(5, Math.round(+R.value || 5)))) fills.push(f);
+    }
+    card.appendChild(row);
+    body.appendChild(card);
+    parts.find.push({ label: 'stars', el: row, kind: 'rating', fills });
+    if (R.label) parts.find.push({ label: String(R.label), el: row, kind: 'rating', fills });
+  }
+  if (Array.isArray(spec.chips) && spec.chips.length) {
+    // things to say, to tap: each fills with the brand colour when chosen
+    const wrap = h('div', 'chips');
+    for (const t of spec.chips.slice(0, 8)) {
+      const ch = h('span', 'chip');
+      const on = h('i', 'on');
+      ch.append(on, h('span', '', String(t)));
+      wrap.appendChild(ch);
+      parts.find.push({ label: String(t), el: ch, kind: 'chip', fill: on });
+    }
+    body.appendChild(wrap);
+  }
   if (spec.form) {
     const F = Array.isArray(spec.form) ? spec.form : spec.form.fields || [];
     const card = h('div', 'card form');

@@ -176,3 +176,25 @@ test('a close-up kept inside a screen never shows past its edge and tightens onl
   const inside = keepInside({ scale: 3, x: 0, y: 0 }, screen, W, H);
   assert.deepEqual(inside, { scale: 3, x: 0, y: 0 });
 });
+
+test('sets are valid geometry, and the counter card stands clear of the phone', async () => {
+  const { setParts, layoutSet, cardStand } = await import('../src/web/sets.js');
+  const { MATERIALS } = await import('../src/web/props.js');
+  for (const kind of ['counter', 'table', 'desk']) {
+    const { parts } = setParts(kind, { floor: -400, W: 1920, H: 1080, mm: 5.8, spots: [{ kind: 'phone', x: 0, z: 0 }], card: { title: 'Glow Salon' } });
+    assert.ok(parts.length > 1, kind);
+    for (const [g, mat] of parts) {
+      assert.ok(MATERIALS[mat], `${kind}: material ${mat}`);
+      assert.ok(g.i.length % 3 === 0 && Math.max(...g.i) < g.p.length / 3, `${kind}: triangles`);
+    }
+  }
+  // the card's printed face is mapped edge to edge, v from its top edge down
+  const face = cardStand().find(([, m]) => m === 'qrface')[0];
+  const us = face.uv.filter((_, i) => i % 2 === 0), vs = face.uv.filter((_, i) => i % 2 === 1);
+  close(Math.min(...us), 0, 1e-6); close(Math.max(...us), 1, 1e-6); close(Math.min(...vs), 0, 1e-6); close(Math.max(...vs), 1, 1e-6);
+  // a phone 416 px wide on a 0.43 H floor: the card is beside it, not touching it
+  const phone = { kind: 'phone', size: [416, 864], el: { style: { left: '0', top: '-0.5' } }, spot: { z: 0 } };
+  const L = layoutSet([phone]);
+  assert.ok(L.stand.x - L.stand.w / 2 > phone.size[0] / 2, 'clear of the phone');
+  close(L.floorCss, 432 - 0.5, 1e-6);
+});

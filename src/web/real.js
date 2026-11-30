@@ -284,7 +284,27 @@ export function deviceParts(dev) {
   if (dev.kind === 'phone' || dev.kind === 'tablet') {
     const phone = dev.kind === 'phone';
     const W = g.W, H = g.H, r = g.radius, d = phone ? 42 : 30, f = phone ? 9 : 7;
-    add(S.slab({ w: W, h: H, r, d, f, cx: scx, cy: scy, front: false, seg: 14, fseg: 8 }), 'metal');
+    // the metal band, and a back of frosted glass (seen when the device turns round)
+    add(S.slab({ w: W, h: H, r, d, f, cx: scx, cy: scy, front: false, back: false, seg: 14, fseg: 8 }), 'metal');
+    add(S.slab({ w: W, h: H, r, d, f, cx: scx, cy: scy, front: false, band: false, back: true, seg: 14, fseg: 8 }), 'backglass');
+    if (phone) {
+      // the camera island: top left seen from behind (so top right in the screen's own x), raised 3 px,
+      // two lenses turned on a lathe and a flash
+      const iw = W * 0.34, ix = scx + W / 2 - f - 20 - iw / 2, iy = scy + H / 2 - f - 20 - iw / 2;
+      const onBack = (g0, x, y, z) => S.place(g0, S.mul(S.translate(x, y, z), S.rotateY(Math.PI)));
+      add(onBack(S.slab({ w: iw, h: iw, r: iw * 0.25, d: 3, f: 1.2, seg: 8, fseg: 3, back: false }), ix, iy, -d - 3), 'backglass');
+      const lr = iw * 0.19;
+      const lensAt = (x, y, rad) => {
+        const ring = S.lathe([[0.01, 0], [rad, 0], [rad, 1.8], [rad * 0.93, 2.6], [rad * 0.8, 2.6]], { seg: 32, cap: false });
+        const glassTop = S.lathe([[rad * 0.8, 2.62], [0.01, 2.62]], { seg: 32, cap: false });
+        const m = S.mul(S.translate(x, y, -d - 3), S.rotateX(-Math.PI / 2));
+        add(S.place(ring, m), 'metal');
+        add(S.place(glassTop, m), 'lens');
+      };
+      lensAt(ix + iw * 0.2, iy + iw * 0.21, lr);
+      lensAt(ix + iw * 0.2, iy - iw * 0.21, lr);
+      lensAt(ix - iw * 0.22, iy + iw * 0.24, lr * 0.32);
+    }
     add(S.ring(S.outline(W - 2 * f, H - 2 * f, r - f, 10, scx, scy), screenRing(g.screenRadius)), 'black');
     opening(g.screenRadius);
     if (phone) {
@@ -374,6 +394,8 @@ function materials(pc, finish, look) {
     pad: std({ diffuse: srgbColor(pc, metalHex, 0.96), metalness: 0.2, gloss: 0.62 }),
     hinge: std({ diffuse: new pc.Color(0.12, 0.12, 0.13), metalness: 0.9, gloss: 0.6 }),
     lens: std({ diffuse: new pc.Color(0.01, 0.012, 0.02), metalness: 0, gloss: 0.97, clearCoat: 1, clearCoatGloss: 0.98 }),
+    // frosted back glass in the finish's own colour
+    backglass: std({ diffuse: srgbColor(pc, finish === 'silver' ? '#e2e3e6' : F.frame), metalness: 0, gloss: 0.46 }),
     look,
   };
 }
@@ -677,7 +699,8 @@ export async function realObjects({ stage, tl, look = 'studio', accent = '#3978f
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let k = 0; k < g.p.length; k += 3) { x0 = Math.min(x0, g.p[k]); x1 = Math.max(x1, g.p[k]); y0 = Math.min(y0, g.p[k + 1]); y1 = Math.max(y1, g.p[k + 1]); }
     const uv = [];
-    for (let k = 0; k < g.p.length; k += 3) uv.push((g.p[k] - x0) / (x1 - x0 || 1), (g.p[k + 1] - y0) / (y1 - y0 || 1));
+    // (a canvas uploads with its first row at v = 0: v runs from the top down)
+    for (let k = 0; k < g.p.length; k += 3) uv.push((g.p[k] - x0) / (x1 - x0 || 1), (y1 - g.p[k + 1]) / (y1 - y0 || 1));
     return { ...g, uv };
   };
   const rigs = [];
@@ -753,4 +776,112 @@ export async function realObjects({ stage, tl, look = 'studio', accent = '#3978f
   };
   tl.onSeek(draw);
   return rigs.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sets: a place built from code behind the devices (a shop counter, a café table, a desk)
+
+/**
+ * realSet({ groups, W, H, tl, look, kind, card, cardCanvas, accent }) builds the set (sets.js) under every
+ * group's devices, in the same camera and light: its floor at the devices' feet, its scale from the first
+ * device's real size, the counter card (printed by code) on it when the film has one. Returns how many
+ * groups got a set.
+ */
+export async function realSet({ groups, W, H, tl, look = 'studio', kind = 'counter', card = null, cardCanvas = null, accent = '#3978f6', ss = null }) {
+  const { setParts, DEVICE_MM } = await import('./sets.js');
+  const { MATERIALS, paint } = await import('./props.js');
+  const pc = await engine();
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('WebGL2 is not available');
+  const factor = ss ?? 1.5;
+  let made = 0;
+  for (const G of groups) {
+    if (!G.world) continue;
+    const devs = Object.values(G.devices).filter((d) => d.geo);
+    if (!devs.length) continue;
+    // the floor at the devices' feet (world pixels, y down); the scale from a real device's width
+    const floorCss = Math.max(...devs.map((d) => (parseFloat(d.el.style.top) || 0) + d.size[1] / 2));
+    const d0 = devs.find((d) => d.kind === 'phone') || devs[0];
+    const mm = d0.size[0] / (DEVICE_MM[d0.kind] || 71.5);
+    const spots = devs.map((d) => ({ kind: d.kind, x: parseFloat(d.el.style.left) || 0, z: d.spot?.z || 0 }));
+    const { parts } = setParts(kind, { floor: -floorCss, W, H, mm, spots, card, at: G.set?.stand || null });
+    const hs = getComputedStyle(G.host);
+    const P = parseFloat(hs.perspective) || 2600;
+    const [ox, oy] = hs.perspectiveOrigin.split(' ').map(parseFloat);
+    const eye = { P, cx: Number.isFinite(ox) ? ox : W / 2, cy: Number.isFinite(oy) ? oy : H * 0.46 };
+    const canvas = document.createElement('canvas');
+    canvas.className = 'mk-real mk-set';
+    canvas.width = Math.round(W * factor); canvas.height = Math.round(H * factor);
+    canvas.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;pointer-events:none;z-index:0`;
+    const app = new pc.Application(canvas, { graphicsDeviceOptions: { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true } });
+    app.setCanvasFillMode(pc.FILLMODE_NONE);
+    app.setCanvasResolution(pc.RESOLUTION_FIXED, canvas.width, canvas.height);
+    const gd = app.graphicsDevice;
+    const L = LIGHTS[look] || LIGHTS.studio;
+    app.scene.envAtlas = pc.EnvLighting.generateAtlas(pc.EnvLighting.generateLightingSource(envTexture(pc, gd, L), { size: 256 }), { size: 512 });
+    const cam = new pc.Entity('eye');
+    cam.addComponent('camera', { clearColor: new pc.Color(0, 0, 0, 0), nearClip: 40, farClip: 30000, frustumCulling: false, layers: [pc.LAYERID_WORLD], toneMapping: pc.TONEMAP_NEUTRAL, gammaCorrection: pc.GAMMA_SRGB });
+    cam.setLocalPosition(0, 0, eye.P);
+    const proj = projection(W, H, eye.P, eye.cx, eye.cy, 40, 30000);
+    cam.camera.calculateProjection = (mat) => { mat.data.set(proj); };
+    app.root.addChild(cam);
+    const mats = new Map();
+    const material = (name) => {
+      if (mats.has(name)) return mats.get(name);
+      const spec = MATERIALS[name] || MATERIALS.ceramic;
+      const m = new pc.StandardMaterial();
+      m.useMetalness = true;
+      m.diffuse = srgbColor(pc, spec.color === 'accent' ? accent : spec.color);
+      m.metalness = spec.metalness ?? 0;
+      m.gloss = spec.gloss ?? 0.5;
+      if (spec.clearCoat) { m.clearCoat = spec.clearCoat; m.clearCoatGloss = 0.92; }
+      if (spec.opacity != null) { m.opacity = spec.opacity; m.blendType = pc.BLEND_NORMAL; m.depthWrite = false; m.opacityFadesSpecular = false; }
+      let src = null;
+      if (spec.card) src = cardCanvas;
+      else if (spec.paint) { src = document.createElement('canvas'); src.width = src.height = 1024; paint(spec.paint, src.getContext('2d'), 1024, 1024, { accent }); }
+      if (src) {
+        const tex = new pc.Texture(gd, { width: src.width, height: src.height, mipmaps: true, anisotropy: 8, addressU: spec.tile ? pc.ADDRESS_REPEAT : pc.ADDRESS_CLAMP_TO_EDGE, addressV: spec.tile ? pc.ADDRESS_REPEAT : pc.ADDRESS_CLAMP_TO_EDGE });
+        tex.setSource(src);
+        m.diffuseMap = tex;
+        m.diffuse = new pc.Color(1, 1, 1);
+      }
+      m.update();
+      mats.set(name, m);
+      return m;
+    };
+    const outer = new pc.Entity('pose');
+    const inner = new pc.Entity('turn');
+    outer.addChild(inner);
+    app.root.addChild(outer);
+    const byMat = new Map();
+    for (const [g, name] of parts) { if (!byMat.has(name)) byMat.set(name, []); byMat.get(name).push(g); }
+    const mis = [];
+    for (const [name, gs] of byMat) {
+      let geom = S.merge(...gs);
+      const spec = MATERIALS[name] || {};
+      // a wood grain repeats at its own scale in world pixels
+      if (spec.tile) geom = { ...geom, uv: geom.uv.map((v) => v / spec.tile) };
+      if (name === 'card' && !cardCanvas) continue;
+      mis.push(new pc.MeshInstance(meshOf(pc, gd, geom), material(name)));
+    }
+    inner.addComponent('render', { meshInstances: mis, castShadows: false, receiveShadows: false });
+    app.autoRender = false;
+    app.start();
+    G.layer.insertBefore(canvas, G.layer.firstChild);
+    tl.onSeek(() => {
+      if (G.layer.style.opacity === '0') return;
+      const M = new DOMMatrix();
+      M.translateSelf(W / 2, H / 2);
+      M.multiplySelf(cssMatrix(G.world));
+      const { c0, c1, c2, c3 } = modelColumns(M, eye.cx, eye.cy);
+      const { U, s, V } = svd3(c0, c1, c2);
+      outer.setLocalPosition(c3[0], c3[1], c3[2]);
+      outer.setLocalRotation(quatOf(pc, U));
+      outer.setLocalScale(s[0], s[1], s[2]);
+      inner.setLocalRotation(quatOf(pc, [[V[0][0], V[1][0], V[2][0]], [V[0][1], V[1][1], V[2][1]], [V[0][2], V[1][2], V[2][2]]]));
+      app.update(0);
+      app.render();
+    });
+    made++;
+  }
+  return made;
 }

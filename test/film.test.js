@@ -86,7 +86,7 @@ test('a described film folder: found, read, prepared without a voice', async () 
 
 test('the guides: a short default, the long one and the API card on request', () => {
   const short = guideText();
-  assert.ok(short.length < 12500, `the default guide stays short (${short.length} characters)`);
+  assert.ok(short.length < 13000, `the default guide stays short (${short.length} characters)`);
   assert.match(short, /film\.json/);
   assert.match(guideText('custom'), /Hand-written films/);
   assert.match(guideText('api'), /defineScene/);

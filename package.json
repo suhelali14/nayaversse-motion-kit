@@ -1,6 +1,6 @@
 {
   "name": "@nayaverse/motion-kit",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "The product video engine for developers and for anyone with an AI assistant: films made of code, previewed live, checked in plain words, and rendered crash-safe on any machine.",
   "type": "module",
   "license": "MIT",
@@ -84,6 +84,7 @@
     "@lobehub/fluent-emoji-3d": "^1.1.0",
     "playcanvas": "2.24.3",
     "playwright-core": "1.65.1",
+    "qrcode": "1.5.4",
     "roughjs": "^4.6.6",
     "three": "^0.170.0"
   },

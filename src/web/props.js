@@ -33,6 +33,14 @@ export const MATERIALS = {
   cloth: { color: '#cfa255', metalness: 0, gloss: 0.15 },
   leaf: { color: '#4f8a4b', metalness: 0, gloss: 0.55 },
   soil: { color: '#4a3527', metalness: 0, gloss: 0.08 },
+  // sets (sets.js): tile = the grain's repeat in world pixels; card = the film's printed counter card
+  woodtop: { color: '#ffffff', metalness: 0, gloss: 0.46, paint: 'wood', tile: 1100 },
+  darkwood: { color: '#ffffff', metalness: 0, gloss: 0.5, paint: 'darkwood', tile: 1100 },
+  panelpaint: { color: '#f2f0ea', metalness: 0, gloss: 0.42 },
+  cardback: { color: '#ffffff', metalness: 0, gloss: 0.62 },
+  qrface: { color: '#ffffff', metalness: 0, gloss: 0.8, clearCoat: 0.5, card: true },
+  acrylic: { color: '#eef5fa', metalness: 0, gloss: 0.97, opacity: 0.32 },
+  notebook: { color: '#ffffff', metalness: 0, gloss: 0.3, paint: 'notebook' },
 };
 
 const R = (rr, y) => [rr, y];
@@ -197,8 +205,85 @@ export function paint(kind, g, w, h, { accent = '#3978f6', seed = 7 } = {}) {
     g.fillStyle = 'rgba(255,255,255,0.86)';
     for (let k = 0; k < 4; k++) for (let d = 0; d < 4; d++) { g.beginPath(); g.arc(w * (0.12 + k * 0.17 + d * 0.03), h * 0.68, h * 0.012, 0, Math.PI * 2); g.fill(); }
     g.fillRect(w * 0.12, h * 0.8, w * 0.28, h * 0.035);
+  } else if (kind === 'wood' || kind === 'darkwood') {
+    const dark = kind === 'darkwood';
+    g.fillStyle = dark ? '#5e4330' : '#d8b98f'; g.fillRect(0, 0, w, h);
+    // the grain: long fibres along the board, each a gentle wave, darker and lighter by turns
+    for (let i = 0; i < 240; i++) {
+      const y0 = rnd() * h, amp = 2 + rnd() * 7, f = 0.003 + rnd() * 0.009, ph = rnd() * 6.28;
+      g.strokeStyle = dark ? `rgba(${200 + Math.round(rnd() * 30)},${150 + Math.round(rnd() * 30)},110,${(0.04 + rnd() * 0.06).toFixed(3)})` : `rgba(${110 + Math.round(rnd() * 30)},${70 + Math.round(rnd() * 20)},40,${(0.04 + rnd() * 0.07).toFixed(3)})`;
+      g.lineWidth = 0.6 + rnd() * 2.2;
+      g.beginPath();
+      for (let x = 0; x <= w; x += 8) { const yy = y0 + Math.sin(x * f + ph) * amp; if (x === 0) g.moveTo(x, yy); else g.lineTo(x, yy); }
+      g.stroke();
+    }
+  } else if (kind === 'notebook') {
+    g.fillStyle = '#2e3a4e'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(w * 0.82, 0, w * 0.035, h);
   } else if (kind === 'cardboard') {
     g.fillStyle = '#c79a62'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(90,60,30,${0.03 + rnd() * 0.05})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1); }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A business's counter card, printed by code: their colours, name and words, and a real QR code
+
+const hexRgb = (hx) => { const m = String(hx).trim().replace('#', ''); return m.length === 3 ? m.split('').map((c) => parseInt(c + c, 16)) : [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16)); };
+/** Two colours mixed: k = 0 gives a, 1 gives b. */
+export const mixHex = (a, b, k) => { const A = hexRgb(a), B = hexRgb(b); return `#${A.map((x, i) => Math.round(x + (B[i] - x) * k).toString(16).padStart(2, '0')).join('')}`; };
+function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function wrapLines(g, text, max) { const out = []; let line = ''; for (const w of String(text).split(' ')) { const n = line ? `${line} ${w}` : w; if (g.measureText(n).width > max && line) { out.push(line); line = w; } else line = n; } if (line) out.push(line); return out; }
+function starAt(g, cx, cy, r) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r * 0.46 : r; g.lineTo(cx + q * Math.cos(a), cy + q * Math.sin(a)); } g.closePath(); g.fill(); }
+
+/**
+ * The card's printed face (85.6 x 54 mm, w pixels wide) from film.json's "card": { title, line, call,
+ * url, colors, mark, by } and the code's rows (from the kit's /mk-qr). Without colours, the brand colour
+ * from light to deep. Returns a canvas, for the 3D card and for a phone camera's view of it.
+ */
+export function paintCard(card = {}, rows = null, { w = 1280, accent = '#3978f6', display = 'sans-serif', text = 'sans-serif' } = {}) {
+  const h = Math.round((w * 54) / 85.6);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const k = w / 1280;
+  const cols = Array.isArray(card.colors) && card.colors.length ? card.colors : [mixHex(accent, '#ffffff', 0.18), accent, mixHex(accent, '#000000', 0.3)];
+  const bg = g.createLinearGradient(0, 0, w, h);
+  cols.forEach((col, i) => bg.addColorStop(cols.length === 1 ? 0 : i / (cols.length - 1), col));
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  const sh = g.createRadialGradient(w * 0.18, h * 0.08, 0, w * 0.18, h * 0.08, w * 0.7);
+  sh.addColorStop(0, 'rgba(255,255,255,0.16)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = sh; g.fillRect(0, 0, w, h);
+  const pad = 84 * k, qrSize = 470 * k, qrX = w - pad - qrSize, qrY = (h - qrSize) / 2, textW = qrX - pad - 48 * k;
+  const mark = card.mark || '#ffd34d', deep = cols[cols.length - 1];
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = '#ffffff'; g.font = `800 ${50 * k}px ${display}`;
+  g.fillText(String(card.title || ''), pad, pad + 40 * k);
+  g.fillStyle = mark; g.fillRect(pad, pad + 66 * k, 64 * k, 6 * k);
+  g.fillStyle = '#ffffff'; g.font = `800 ${66 * k}px ${display}`;
+  let y = pad + 190 * k;
+  for (const line of wrapLines(g, card.line || 'Enjoyed your visit?', textW).slice(0, 2)) { g.fillText(line, pad, y); y += 78 * k; }
+  g.fillStyle = mark;
+  for (let i = 0; i < 5; i++) starAt(g, pad + 30 * k + i * 70 * k, y + 4 * k, 30 * k);
+  // the call to action: a white pill with an arrow toward the code
+  g.font = `700 ${33 * k}px ${text}`;
+  const padX = 30 * k, padY = 18 * k, lh = 44 * k, arrowW = 30 * k;
+  const lines = wrapLines(g, card.call || 'Scan to review us on Google', textW - padX * 2 - arrowW - 16 * k).slice(0, 2);
+  const lineW = Math.max(...lines.map((l) => g.measureText(l).width));
+  const pillW = Math.min(textW, lineW + padX * 2 + arrowW + 16 * k), pillH = padY * 2 + lh * lines.length, top = y + 74 * k;
+  g.fillStyle = '#ffffff'; rrect(g, pad, top, pillW, pillH, Math.min(pillH / 2, 40 * k)); g.fill();
+  g.fillStyle = deep; g.textBaseline = 'middle';
+  lines.forEach((l, i) => g.fillText(l, pad + padX, top + padY + lh * (i + 0.5)));
+  const ax = pad + pillW - padX - arrowW, ay = top + pillH / 2;
+  g.strokeStyle = deep; g.lineWidth = 4.5 * k; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + arrowW, ay); g.moveTo(ax + arrowW - 11 * k, ay - 10 * k); g.lineTo(ax + arrowW, ay); g.lineTo(ax + arrowW - 11 * k, ay + 10 * k); g.stroke();
+  // the code itself, on white with its quiet zone of four modules
+  g.fillStyle = '#ffffff'; rrect(g, qrX, qrY, qrSize, qrSize, qrSize * 0.06); g.fill();
+  if (Array.isArray(rows) && rows.length) {
+    const n = rows.length + 8, cell = qrSize / n;
+    g.fillStyle = '#16181d';
+    rows.forEach((row, r) => { for (let i = 0; i < row.length; i++) if (row[i] === '1') g.fillRect(qrX + (i + 4) * cell, qrY + (r + 4) * cell, cell + 0.6, cell + 0.6); });
+  }
+  if (card.by) { g.textBaseline = 'alphabetic'; g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = `600 ${24 * k}px ${text}`; g.fillText(String(card.by), pad, h - pad * 0.5); }
+  return c;
 }

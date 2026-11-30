@@ -70,6 +70,47 @@
       ],
       "description": "How devices are drawn: html (light, any machine) or 3d (real hardware in physically based light, drawn by PlayCanvas around the live screens; needs WebGL2). Styles set their own default."
     },
+    "set": {
+      "enum": [
+        "studio",
+        "counter",
+        "table",
+        "desk"
+      ],
+      "description": "The place the devices stand in, made from code (3D devices only): a shop counter, a café table, a desk; studio (default) is the plain white sweep."
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A business's counter card, printed by code: their name and words, colours, and a real QR code for url. Stands on the set and is what a phone scans in a flow's scan step.",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        },
+        "call": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "colors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4
+        },
+        "mark": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        }
+      }
+    },
     "mood": {
       "type": "string"
     },
@@ -445,6 +486,28 @@
         },
         "app": {
           "type": "string"
+        },
+        "rating": {
+          "description": "Stars to tap: [label, how many fill] or {label, value}.",
+          "anyOf": [
+            {
+              "type": "array"
+            },
+            {
+              "type": "object"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "chips": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "description": "Things to choose by tapping, such as [\"Friendly staff\", \"Clean\"]."
         }
       }
     },
@@ -545,6 +608,22 @@
           "required": [
             "scroll"
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scan": {
+              "type": "string",
+              "description": "What the phone's camera reads (the counter card): a viewfinder frames its code, then the page it opens."
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "scan"
+          ]
         }
       ]
     },
@@ -578,7 +657,10 @@
             "end",
             "outro",
             "html",
-            "custom"
+            "custom",
+            "hero",
+            "turn",
+            "product-hero"
           ]
         },
         "seconds": {
