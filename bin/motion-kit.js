@@ -20,12 +20,15 @@ import { transcribe } from '../src/audio/transcribe.js';
 import { matte } from '../src/footage/matte.js';
 import { listParts, showPart } from '../src/parts/catalog.js';
 import { listen, formatListen } from '../src/qc/listen.js';
+import { searchObjects, objectsAvailable } from '../src/assets/objects.js';
+import { propFor } from '../src/web/props.js';
 import { batch } from '../src/render/batch.js';
 import { brandFromUrl } from '../src/brand/brand.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { estimateSeconds, findSpec, formatMake, make, prepare, readSpec, sceneSheet, waitForMake } from '../src/film/make.js';
 import { plan as planFilm } from '../src/film/plan.js';
 import { describeScenes } from '../src/film/plan.js';
+import { catalog } from '../src/web/plan.js';
 import { speakLines } from '../src/audio/tts.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +55,7 @@ The short way: describe the film, get the film
                                       a described film (scenes, words, colours in film.json) to a finished MP4:
                                       voice, picture, score, effects, checks and one contact sheet, in one step
   scenes                              the scenes a film.json can use, and what each one reads
+  objects [--search word]             about 3,000 named objects to place in a scene (3D renders and flat drawings)
   wait [folder] [--timeout 100]       wait for a make that is still running; prints its summary, or progress and how long is left
   build [film.json | folder]          only the voice and the page (then preview, check or render it yourself)
   review <page.html | film.json> [--out sheet.jpg]   check + one small contact sheet (a frame per scene)
@@ -166,9 +170,10 @@ try {
     }
     const s = await make({
       force: Boolean(args.force),
-      target: args._[0] || '.', out: typeof args.out === 'string' ? args.out : null, preset: args.preset || 'standard', gl: args.gl || 'software', hw: Boolean(args.hw),
+      target: args._[0] || '.', out: typeof args.out === 'string' ? args.out : null, preset: args.preset || 'standard', gl: args.gl || 'auto', hw: Boolean(args.hw),
       workers: args.workers || 'auto', sound: !args['no-sound'], review: !args['no-review'], fresh: Boolean(args.fresh), log: quiet ? () => {} : (m) => console.log(`  ${m}`),
-    }).catch((e) => { if (args.foreground) process.exit(1); throw e; });
+      stage: args.stage || (args.sketch ? 'sketch' : args.draft ? 'draft' : 'final'),
+    }).catch((e) => { if (args.foreground) { console.error(e.message); process.exit(1); } throw e; });
     if (args.json) json(s); else console.log(formatMake(s));
     if (!s.ok) process.exitCode = 1;
   } else if (cmd === 'wait') {
@@ -177,8 +182,15 @@ try {
     const r = await prepare(findSpec(args._[0] || '.'), { log: () => {} });
     console.log(`${r.page}\n  ${r.plan.duration} s: ${r.plan.scenes.map((s) => `${s.scene} ${s.start.toFixed(1)}-${(s.start + s.dur).toFixed(1)}`).join(' | ')}\n  voice: ${r.engine ? `${r.lines.length} lines (${r.engine}; ${r.recorded} recorded, ${r.kept} kept)` : 'none'}`);
     for (const n of r.plan.notes) console.log(`  note: ${n}`);
-  } else if (cmd === 'scenes') {
-    console.log(describeScenes());
+  } else if (cmd === 'objects') {
+    // about 3,000 named objects: a lit 3D render each (clean, cinematic) and a flat drawing (toon, sketch)
+    if (!objectsAvailable()) { console.error('The object library is not installed: npm i @iconify-json/fluent-emoji-flat @lobehub/fluent-emoji-3d'); process.exit(1); }
+    const found = searchObjects(args.search || args._[1] || '', +args.limit || 80);
+    // the ones the kit also builds as real 3D models (clean and cinematic films) are marked (3D)
+    console.log(found.length ? found.map((n) => (propFor(n) ? `${n} (3D)` : n)).join('  ') : `Nothing matches "${args.search || args._[1]}". Try a simpler word.`);
+    console.log('\nUse in film.json: { "scene": "statement", "text": "...", "objects": ["' + (found[0] || 'receipt') + '"] } (up to 6 a scene)');
+  } else if (cmd === 'scenes' || cmd === 'catalog') {
+    console.log(args['3d'] ? describeScenes() : catalog());
   } else if (cmd === 'api') {
     console.log(guideText('api'));
   } else if (cmd === 'guide') {
@@ -196,20 +208,20 @@ try {
     if (!page) throw new Error('review needs a page or a film.json: motion-kit review film/index.html');
     let P = null;
     if (/\.json$/i.test(page) || (fs.existsSync(page) && fs.statSync(page).isDirectory())) { const r = await prepare(findSpec(page), { log: () => {} }); page = r.page; P = r.plan; }
-    const c = await checkPage(page, { gl: args.gl || 'software', query: queryOf(args.query) });
+    const c = await checkPage(page, { gl: args.gl || 'auto', query: queryOf(args.query) });
     console.log(formatCheck(c));
     const out = typeof args.out === 'string' ? args.out : page.replace(/\.html?$/i, '') + '.sheet.jpg';
     if (c.info?.duration > 0) {
       // a described film: one frame per scene; any other page: frames evenly through it
       P ||= c.info.cues && { scenes: Array.from({ length: Math.min(8, Math.max(4, Math.round(c.info.duration / 4))) }, (_, i, a) => ({ start: (c.info.duration * i) / a.length, dur: c.info.duration / a.length })) };
-      console.log(`Look at: ${await sceneSheet(page, P, path.resolve(out), { gl: args.gl || 'software' })}`);
+      console.log(`Look at: ${await sceneSheet(page, P, path.resolve(out), { gl: args.gl || 'auto' })}`);
     }
     if (!c.ok) process.exitCode = 1;
   } else if (cmd === 'render') {
     const page = args._[0];
     if (!page) throw new Error('render needs a page: motion-kit render film.html');
     const r = await renderVideo({
-      page, out: args.out || page.replace(/\.html?$/i, '') + '.mp4', preset: args.preset || 'standard', gl: args.gl || 'software', hw: Boolean(args.hw),
+      page, out: args.out || page.replace(/\.html?$/i, '') + '.mp4', preset: args.preset || 'standard', gl: args.gl || 'auto', hw: Boolean(args.hw),
       workers: args.workers || 'auto', from: args.from != null ? +args.from : undefined, to: args.to != null ? +args.to : undefined,
       ...(args.size ? { width: +String(args.size).split('x')[0], height: +String(args.size).split('x')[1] } : {}), ...(args.fps ? { fps: +args.fps } : {}),
       mounts: Object.fromEntries((typeof args.mount === 'string' ? args.mount.split(',') : []).filter(Boolean).map((m) => { const i = m.indexOf('='); return [m.slice(0, i), m.slice(i + 1)]; })),
@@ -218,10 +230,10 @@ try {
     const v = r.check || (await verify(r.file));
     if (v.problems?.length) console.log(`Check: ${v.problems.join('; ')}`); else console.log('Check: passed');
   } else if (cmd === 'stills') {
-    const files = await renderStills({ page: args._[0], times: String(args.at || '1').split(',').map(Number), outDir: args.out || 'stills', preset: args.preset || 'master', gl: args.gl || 'software', query: queryOf(args.query) });
+    const files = await renderStills({ page: args._[0], times: String(args.at || '1').split(',').map(Number), outDir: args.out || 'stills', preset: args.preset || 'master', gl: args.gl || 'auto', query: queryOf(args.query) });
     files.forEach((f) => console.log(f));
   } else if (cmd === 'sheet') {
-    console.log(await renderSheet({ page: args._[0], out: args.out || 'sheet.jpg', step: +(args.step || 0.5), gl: args.gl || 'software', query: queryOf(args.query) }));
+    console.log(await renderSheet({ page: args._[0], out: args.out || 'sheet.jpg', step: +(args.step || 0.5), gl: args.gl || 'auto', query: queryOf(args.query) }));
   } else if (cmd === 'verify') {
     json(await verify(args._[0]));
   } else if (cmd === 'voices') {
@@ -269,7 +281,7 @@ try {
   } else if (cmd === 'batch') {
     const page = args._[0];
     if (!page || !args.data) throw new Error('batch needs a page and a file of versions: motion-kit batch film/index.html --data versions.csv');
-    const r = await batch({ page, data: args.data, out: typeof args.out === 'string' ? args.out : 'out/{name}.mp4', preset: args.preset || 'standard', gl: args.gl || 'software', hw: Boolean(args.hw), workers: args.workers || 'auto' });
+    const r = await batch({ page, data: args.data, out: typeof args.out === 'string' ? args.out : 'out/{name}.mp4', preset: args.preset || 'standard', gl: args.gl || 'auto', hw: Boolean(args.hw), workers: args.workers || 'auto' });
     console.log(`\n${r.length} videos:\n${r.map((x) => `  ${x.file}${x.check?.problems?.length ? `  (check: ${x.check.problems.join('; ')})` : ''}`).join('\n')}`);
   } else if (cmd === 'listen') {
     if (!args._[0]) throw new Error('listen needs a film with sound: motion-kit listen out/film-sound.mp4');
@@ -298,7 +310,7 @@ try {
     const page = args._[0];
     if (!page) throw new Error('check needs a page: motion-kit check film/index.html');
     if (/\.(mp4|mov|webm|mkv)$/i.test(page)) throw new Error('check reads a film page (film/index.html). For a finished video use: motion-kit verify film.mp4 (and listen for its sound).');
-    const r = await checkPage(page, { gl: args.gl || 'software', query: queryOf(args.query) });
+    const r = await checkPage(page, { gl: args.gl || 'auto', query: queryOf(args.query) });
     if (args.json) json(r); else console.log(formatCheck(r));
     if (!r.ok) process.exitCode = 1;
   } else if (cmd === 'preview') {

@@ -9,6 +9,19 @@ import os from 'node:os';
 
 const GPU_ANGLE = { win32: 'd3d11', darwin: 'metal', linux: 'gl' };
 
+/**
+ * The drawing mode for a page: what was asked, else MOTION_KIT_GL, else the graphics card for an HTML film
+ * (described films since 0.7: about six times faster, light load) and software for 3D pages (same pixels everywhere).
+ */
+export function resolveGl(gl, pageFile = null) {
+  if (gl === 'software' || gl === 'gpu') return gl;
+  if (process.env.MOTION_KIT_GL === 'software' || process.env.MOTION_KIT_GL === 'gpu') return process.env.MOTION_KIT_GL;
+  try {
+    if (pageFile && /runWebFilm|\/mk\/web\//.test(fs.readFileSync(pageFile, 'utf8'))) return 'gpu';
+  } catch { /* a URL or an unreadable file */ }
+  return 'software';
+}
+
 export function launchArgs(gl = 'software') {
   if (gl === 'gpu') return ['--ignore-gpu-blocklist', '--enable-gpu-rasterization', `--use-angle=${GPU_ANGLE[os.platform()] || 'default'}`];
   return ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'];
@@ -20,6 +33,7 @@ export function launchArgs(gl = 'software') {
  * installed Chrome, else Edge (both update themselves, so output can drift between versions).
  */
 export async function launch({ gl = 'software' } = {}) {
+  if (gl !== 'gpu') gl = 'software';
   const b = await launchBrowser(gl);
   if (process.env.MOTION_KIT_OFFLINE !== '1') return b;
   // offline: pages may load only from this machine's own server
@@ -71,7 +85,15 @@ export async function sceneInfo(page) {
 export async function capture(page, t, { quality = 95, timeoutMs = 60_000 } = {}) {
   const lost = await page.evaluate(async (tt) => { await window.SCENE.frame(tt); return window.__mkGlLost === true; }, t);
   if (lost) throw Object.assign(new Error('WebGL context lost (out of graphics memory)'), { glLost: true });
-  return page.screenshot({ type: 'jpeg', quality, timeout: timeoutMs, animations: 'disabled', caret: 'hide' });
+  // straight from the browser's own capture call, with its fast JPEG path: no extra waits per frame
+  try {
+    if (!page.__mkCdp) page.__mkCdp = await page.context().newCDPSession(page);
+    const r = await page.__mkCdp.send('Page.captureScreenshot', { format: 'jpeg', quality, optimizeForSpeed: true, captureBeyondViewport: false });
+    return Buffer.from(r.data, 'base64');
+  } catch {
+    page.__mkCdp = null;
+    return page.screenshot({ type: 'jpeg', quality, timeout: timeoutMs, animations: 'disabled', caret: 'hide' });
+  }
 }
 
 /** What draws WebGL in this browser: "SwiftShader", a GPU name, or null. */

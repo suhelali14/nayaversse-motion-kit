@@ -91,7 +91,16 @@ Rules: everything from `t` (no timers, clocks, CSS transitions, `Math.random`). 
 
 `npx @nayaverse/motion-kit parts --show <name>` prints working code for one part.
 
-## `/mk/film/` (the described-film runtime, usable in a custom page too)
+## `/mk/web/` (described films drawn as HTML, the default since 0.7)
+
+- `runWebFilm('film.json')` builds a whole film from a description: stage, devices, screens, scenes, one timeline. `npx @nayaverse/motion-kit catalog` lists what a description can say.
+- `/mk/web/runtime.js`: `timeline({ id, root })` returns a seekable timeline: `to(target, vars, at)`, `from`, `fromTo`, `set`, `call(fn, at)`, `add(child, at)`, `onSeek(fn)`, `seek(t)`, `duration()`. Targets are elements, selectors or plain objects. Vars: `x y z xPercent yPercent scale scaleX scaleY rotate rotateX rotateY skewX skewY` (one transform), `opacity`, `blur brightness saturate grayscale contrast` (one filter), colours, `--css-variables`, any CSS length, `draw` (0..1 along an SVG path), plus `duration`, `ease`, `stagger` (`0.08` or `{ each, from: 'center' | 'end' | 'random' }`). Positions: seconds, `">"`, `"<"`, `"+=0.2"`, `"<+=0.1"`, labels. Eases: `power1-4`, `sine`, `expo`, `circ`, `back(1.7)`, `elastic(1, 0.4)`, `bounce` with `.in` `.out` `.inOut`, `steps(n)`, `spring(bounce)`, `cubic-bezier(a,b,c,d)`, `smooth`, `emphasized`, `gentle`, `snappy`. A `from` tween shows its start value until it begins; any time can be sought in any order. `register(id, tl)` puts it on `window.__timelines` for tools that read the open HTML video format.
+- `/mk/web/ui.js`: `buildScreen(spec, { on: 'phone' | 'desktop' | ..., brand })` returns `{ el, layout(), find(label), intro(tl, at) }`: a product screen from the same fields as `app.screens` in film.json.
+- `/mk/web/devices.js`: `makeDevice('phone' | 'desktop' | 'laptop' | 'tablet' | 'browser', { finish, height | width })` returns `{ el, screen, setScreen(el), shadow, size }`.
+- `/mk/web/look.js`: `tokens(look, brand, ui, style)`, `applyTokens(el, T)`, `STYLES` (clean, toon, sketch), `parseFigure('₹2,48,500')` and `figureAt(fig, k)` (a count-up that lands on the exact text), `formatLike(value, fig)` (a value written like a figure: ₹ and lakh groups), `icon(name)`, `iconFor(label)`.
+- `/mk/web/scenes.js`: `textBlock`, `enterWords`, `exitWords`, `lockup`, `brandMark`, and `RECIPES` (the scenes themselves).
+
+## `/mk/film/` (the 3D described-film runtime of 0.6: `"engine": "3d"` in film.json)
 
 - `runFilm(spec | 'film.json')` builds a whole film from a description.
 - `/mk/film/ui.js`: `makeScreen(w,h)`, `theme(accent,accent2)`, and `drawDashboard / drawFlow / drawChart / drawRadar(g, W, H, theme, data, u)` draw an animated product screen into a 2D canvas (u: seconds since it appeared). Put it on `X.panel(canvas)` or a phone with `S.canvasTex(canvas)`.

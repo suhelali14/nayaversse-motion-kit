@@ -16,7 +16,32 @@ import { checkPage } from '../qc/check.js';
 import { listen } from '../qc/listen.js';
 import { verify } from '../qc/verify.js';
 import { renderSheet, renderVideo } from '../render/render.js';
-import { plan, sayLines, validate, VOICE_GAP, VOICE_LEAD } from './plan.js';
+import * as studioPlan from './plan.js';
+import * as webPlan from '../web/plan.js';
+import { checkObjects } from '../assets/objects.js';
+
+const { VOICE_GAP, VOICE_LEAD } = webPlan;
+/** Which engine draws a description: HTML (the default since 0.7), or the 3D studio of 0.6 ("engine": "3d"). */
+export const engineOf = (spec) => (/^(3d|studio|three)$/i.test(String(spec?.engine || '')) ? studioPlan : webPlan);
+const plan = (spec, voice) => engineOf(spec).plan(spec, voice);
+const sayLines = (spec) => engineOf(spec).sayLines(spec);
+const validate = (spec) => engineOf(spec).validate(spec);
+
+const WEB_PAGE = (title) => `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${String(title).replace(/[<>&]/g, '')}</title>
+<!-- This film is described in film.json. Change the words, screens and scenes there, then run: npx @nayaverse/motion-kit make -->
+</head>
+<body>
+<script type="module">
+import { runWebFilm } from '/mk/web/film.js';
+await runWebFilm();
+</script>
+</body>
+</html>
+`;
 
 const PAGE = (title) => `<!doctype html>
 <html>
@@ -47,7 +72,7 @@ export function findSpec(target = '.') {
 export function readSpec(file) {
   let spec;
   try { spec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new Error(`${path.basename(file)} is not valid JSON: ${e.message}`); }
-  const bad = validate(spec);
+  const bad = [...validate(spec), ...(engineOf(spec) === webPlan ? checkObjects(spec) : [])];
   if (bad.length) throw new Error(`${path.basename(file)} needs fixing:\n  - ${bad.join('\n  - ')}`);
   return spec;
 }
@@ -94,13 +119,15 @@ export async function prepare(specFile, { log = () => {} } = {}) {
   }
   const P = plan(spec, voice);
   P.notes.unshift(...fitted);
+  if (engineOf(spec) === webPlan) P.notes.push(...webPlan.advise(spec).map((a) => `tip: ${a}`));
   if (voice) {
     fs.writeFileSync(tlFile, JSON.stringify({ voice: voice.map((ls) => ls.map(({ seconds, words }) => ({ seconds, words }))) }));
     lines = P.scenes.flatMap((s, i) => s.voice.map((ln, k) => ({ file: path.resolve(dir, voice[i][k].file), t: +(s.start + ln.at).toFixed(3) })));
   } else fs.rmSync(tlFile, { force: true });
   const page = path.join(dir, 'index.html');
   // the page is three lines and never changes; a page someone wrote by hand is left alone
-  if (!fs.existsSync(page) || /runFilm\(\)/.test(fs.readFileSync(page, 'utf8'))) fs.writeFileSync(page, PAGE(spec.brand?.name || 'Film'));
+  const web = engineOf(spec) === webPlan;
+  if (!fs.existsSync(page) || /run(Web)?Film\(\)/.test(fs.readFileSync(page, 'utf8'))) fs.writeFileSync(page, (web ? WEB_PAGE : PAGE)(spec.brand?.name || spec.app?.name || 'Film'));
   return { spec, plan: P, lines, engine, recorded, kept, page, dir };
 }
 
@@ -108,13 +135,19 @@ export async function prepare(specFile, { log = () => {} } = {}) {
  * make({ target, out, preset, sound, review, gl, workers, log }) -> a summary object.
  * target: film.json or its folder. out: the .mp4 (default: out/<folder name>.mp4 beside the film folder).
  */
-async function makeInner({ target = '.', out = null, preset = 'standard', gl = 'software', workers = 'auto', hw = false, sound = true, review = true, fresh = false, force = false, log = () => {}, note = () => {} } = {}) {
+async function makeInner({ target = '.', out = null, preset = 'standard', gl = 'auto', workers = 'auto', hw = false, sound = true, review = true, fresh = false, force = false, stage = 'final', log = () => {}, note = () => {} } = {}) {
+  // the same description at every stage: a sketch (key frames, seconds), a draft (small, fast, silent), the final film
+  if (stage === 'draft') { preset = 'draft'; sound = false; }
   const t0 = Date.now();
   const specFile = findSpec(target);
   const pre = await prepare(specFile, { log });
   const { spec, plan: P, page, dir } = pre;
   const overrun = P.notes.filter((n) => /voice needs/.test(n));
   if (overrun.length && !force) throw new Error(`The voice does not fit:\n  - ${overrun.join('\n  - ')}\nNothing was rendered. Fix film.json and run make again (or add --force to render anyway).`);
+  // screens that read as wireframes are fixed in the description before anything is rendered
+  const unready = engineOf(spec) === webPlan ? webPlan.direct(spec) : [];
+  if (unready.length && !force && stage !== 'sketch') throw new Error(`Not ready for a client:\n  - ${unready.join('\n  - ')}\nNothing was rendered. Fix film.json and run make again (or add --force to make it as it is).`);
+  if (unready.length) P.notes.push(...unready.map((u) => `not ready: ${u}`));
   note(P.notes);
   const name = (spec.brand?.name || path.basename(dir)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'film';
   const outFile = path.resolve(out || path.join(dir, '..', 'out', `${name}.mp4`));
@@ -125,6 +158,15 @@ async function makeInner({ target = '.', out = null, preset = 'standard', gl = '
     voice: pre.engine ? `${pre.lines.length} lines (${pre.engine}; ${pre.recorded} recorded, ${pre.kept} kept)` : 'none',
     notes: [...P.notes],
   };
+
+  if (stage === 'sketch') {
+    log('sketch');
+    summary.stage = 'sketch';
+    summary.sheet = await sceneSheet(page, P, outFile.replace(/\.mp4$/i, '.sketch.jpg'), { gl, width: 640 });
+    summary.ok = true;
+    summary.took = `${Math.round((Date.now() - t0) / 1000)} s`;
+    return summary;
+  }
 
   log('check');
   const c = await checkPage(page, { gl });
@@ -147,7 +189,8 @@ async function makeInner({ target = '.', out = null, preset = 'standard', gl = '
     const music = spec.music === false ? null : spec.music && spec.music !== 'score' ? path.resolve(dir, spec.music) : 'score';
     const linesFile = path.join(dir, 'voice', 'lines.json');
     if (pre.lines.length) fs.writeFileSync(linesFile, JSON.stringify(pre.lines.map((l) => ({ file: path.relative(path.dirname(linesFile), l.file).replace(/\\/g, '/'), t: l.t })), null, 1));
-    const s = await addSound({ film: final, voiceLines: pre.lines.length ? linesFile : null, music, mood: spec.mood || 'dark' });
+    const look = spec.look || (spec.style === 'cinematic' ? 'graphite' : spec.style === 'sketch' ? 'paper' : 'studio');
+    const s = await addSound({ film: final, voiceLines: pre.lines.length ? linesFile : null, music, mood: spec.mood || (webPlan.SIZES && /^(studio|paper|mist)$/.test(look) && engineOf(spec) === webPlan ? 'warm' : 'dark') });
     final = s.out;
     summary.film = final;
     summary.sound = `${s.lufs} LUFS, peak ${s.truePeak} dBTP, ${s.cues} cues${s.levelled ? `, music lowered so words stand ${s.levelled.after} dB clear` : ''}`;
@@ -158,22 +201,22 @@ async function makeInner({ target = '.', out = null, preset = 'standard', gl = '
     }
   }
   const v = await verify(final).catch(() => null);
-  if (v) { summary.verify = v.problems?.length ? v.problems.join('; ') : 'passed'; }
+  if (v) { summary.verify = v.problems?.length ? v.problems.join('; ') : 'passed'; if (v.notes?.length) summary.notes.push(...v.notes.map((n) => `picture ${n}`)); }
   if (review) {
     const sheet = final.replace(/\.mp4$/i, '.sheet.jpg');
     // one frame from the middle of every scene, small: enough to judge the film in a single look
     summary.sheet = await sceneSheet(page, P, sheet, { gl });
   }
-  summary.ok = !summary.problems && (!v || !v.problems?.length);
+  summary.ok = c.counts.error === 0 && (!v || !v.problems?.length);
   summary.took = `${Math.round((Date.now() - t0) / 1000)} s`;
   return summary;
 }
 
 /** One small picture with a frame from each scene (two for long scenes): the cheapest way to see a film. */
-export async function sceneSheet(page, P, out, { gl = 'software', width = 480 } = {}) {
+export async function sceneSheet(page, P, out, { gl = 'auto', width = 480 } = {}) {
   const { renderStills } = await import('../render/render.js');
   const { must } = await import('../render/ffmpeg.js');
-  const times = P.scenes.flatMap((s) => (s.dur > 6 ? [s.start + s.dur * 0.3, s.start + s.dur * 0.8] : [s.start + s.dur * 0.62])).map((t) => +t.toFixed(2));
+  const times = P.scenes.flatMap((s) => [s.start + s.dur * 0.35, s.start + s.dur * 0.85]).map((t) => +t.toFixed(2));
   const tmp = `${out}.frames`;
   const files = await renderStills({ page, times, outDir: tmp, preset: 'draft', gl });
   const cols = Math.min(4, files.length), rows = Math.ceil(files.length / cols);
@@ -190,6 +233,13 @@ export async function sceneSheet(page, P, out, { gl = 'software', width = 480 } 
 /** The summary as a few plain lines. */
 export function formatMake(s) {
   const L = [];
+  if (s.stage === 'sketch') {
+    L.push(`Sketch: ${s.sheet}`);
+    L.push(`  ${s.seconds} s, ${s.size}, took ${s.took}; key frames only. When it looks right: make (or make --draft for a quick small video).`);
+    L.push(`  scenes: ${s.scenes.join(' | ')}`);
+    for (const n of s.notes || []) L.push(`  note: ${n}`);
+    return L.join('\n');
+  }
   L.push(`${s.ok ? 'Done' : 'Not finished'}: ${s.film}`);
   L.push(`  ${s.seconds} s, ${s.size}${s.frames ? `, ${s.frames} frames` : ''}, took ${s.took}`);
   L.push(`  scenes: ${s.scenes.join(' | ')}`);
@@ -197,6 +247,7 @@ export function formatMake(s) {
   if (s.sound) L.push(`  sound: ${s.sound}`);
   L.push(`  checks: page ${s.check}${s.verify ? `, file ${s.verify}` : ''}${s.listen ? `, mix ${s.listen}` : ''}`);
   if (s.sheet) L.push(`  look at: ${s.sheet}`);
+  if (s.problems?.length) L.push(`  ${s.ok ? 'worth a look (the film is finished; change film.json only if one of these is wrong on screen):' : 'problems:'}`);
   for (const p of s.problems || []) L.push(`  ${p}`);
   for (const n of s.notes || []) L.push(`  note: ${n}`);
   return L.join('\n');

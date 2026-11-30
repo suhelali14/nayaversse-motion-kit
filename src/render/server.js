@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { objectSvg, object3dFile } from '../assets/objects.js';
 
 const require = createRequire(import.meta.url);
 const KIT_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,16 +25,34 @@ function fontMounts() {
       const root = pkgDir(pkg);
       if (!root) continue;
       const dir = path.join(root, 'files');
-      const file = fs.readdirSync(dir).find((f) => /-latin-wght-normal\.woff2$/.test(f));
-      if (file) out.push([`/mk-fonts/${name}.woff2`, path.join(dir, file)]);
+      const files = fs.readdirSync(dir);
+      // Inter with its optical-size axis when it ships one; Latin and Latin Extended (the rupee sign is in the second)
+      for (const [sub, suffix] of [['latin', ''], ['latin-ext', '-ext']]) {
+        const file = files.find((f) => f.endsWith(`-${sub}-opsz-normal.woff2`)) || files.find((f) => f.endsWith(`-${sub}-wght-normal.woff2`));
+        if (file) out.push([`/mk-fonts/${name}${suffix}.woff2`, path.join(dir, file)]);
+      }
     } catch { /* not installed */ }
   }
   // a tall condensed display face and an elegant serif italic, for big words and kicker lines
-  for (const [name, pkg, re] of [['anton', '@fontsource/anton', /^anton-latin-400-normal\.woff2$/], ['playfair-italic', '@fontsource/playfair-display', /^playfair-display-latin-600-italic\.woff2$/]]) {
+  for (const [name, pkg, stem] of [['anton', '@fontsource/anton', 'anton-latin{x}-400-normal'], ['playfair-italic', '@fontsource/playfair-display', 'playfair-display-latin{x}-600-italic']]) {
     try {
       const root = pkgDir(pkg);
-      const file = root && fs.readdirSync(path.join(root, 'files')).find((f) => re.test(f));
-      if (file) out.push([`/mk-fonts/${name}.woff2`, path.join(root, 'files', file)]);
+      const files = root ? fs.readdirSync(path.join(root, 'files')) : [];
+      for (const [x, suffix] of [['', ''], ['-ext', '-ext']]) {
+        const file = files.find((f) => f === `${stem.replace('{x}', x)}.woff2`);
+        if (file) out.push([`/mk-fonts/${name}${suffix}.woff2`, path.join(root, 'files', file)]);
+      }
+    } catch { /* not installed */ }
+  }
+  // the sketch style's handwriting and the toon style's round face, with Devanagari for Hindi and Marathi
+  for (const [name, pkg, stem] of [['kalam', '@fontsource/kalam', 'kalam-{s}-400-normal'], ['kalam-bold', '@fontsource/kalam', 'kalam-{s}-700-normal'], ['baloo', '@fontsource-variable/baloo-2', 'baloo-2-{s}-wght-normal']]) {
+    try {
+      const root = pkgDir(pkg);
+      const files = root ? fs.readdirSync(path.join(root, 'files')) : [];
+      for (const [sub, suffix] of [['latin', ''], ['latin-ext', '-ext'], ['devanagari', '-deva']]) {
+        const file = files.find((f) => f === `${stem.replace('{s}', sub)}.woff2`);
+        if (file) out.push([`/mk-fonts/${name}${suffix}.woff2`, path.join(root, 'files', file)]);
+      }
     } catch { /* not installed */ }
   }
   return out;
@@ -71,6 +90,12 @@ export function serve(root, { mounts = {}, port = 0, routes = {} } = {}) {
   const table = [['/mk/', KIT_SRC], ...fontMounts(), ...userMounts];
   const three = threeDir();
   if (three) table.push(['/three/', three]);
+  // Rough.js (MIT) for the sketch style's hand-drawn lines
+  const roughDir = pkgDir('roughjs');
+  if (roughDir) table.push(['/mk-vendor/rough.esm.js', path.join(roughDir, 'bundled', 'rough.esm.js')]);
+  // PlayCanvas (MIT) for real 3D device bodies (src/web/real.js)
+  const pcDir = pkgDir('playcanvas');
+  if (pcDir) table.push(['/mk-vendor/playcanvas.mjs', path.join(pcDir, 'build', 'playcanvas.min.mjs')]);
   table.push(['/', path.resolve(root)]);
   let port0 = 0;
   // a file stream that fails (an online-only synced file, a locked file) answers 500 instead of crashing
@@ -86,6 +111,15 @@ export function serve(root, { mounts = {}, port = 0, routes = {} } = {}) {
     let u;
     try { u = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
     if (Object.hasOwn(routes, u)) return routes[u](req, res);
+    // the object library by name: /mk-objects/3d/money-bag.webp (a lit render) or /mk-objects/flat/money-bag.svg
+    const ob = u.match(/^\/mk-objects\/(3d|flat)\/([a-z0-9-]+)\.(webp|svg)$/);
+    if (ob) {
+      const f = ob[1] === '3d' ? object3dFile(ob[2]) : null;
+      if (f && fs.existsSync(f)) return send(res, f);
+      const svg = objectSvg(ob[2]);
+      if (svg) { res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }); return res.end(svg); }
+      res.writeHead(404); return res.end();
+    }
     for (const [prefix, dir] of table) {
       if (!u.startsWith(prefix)) continue;
       // a mount can be one file (a font) or a folder

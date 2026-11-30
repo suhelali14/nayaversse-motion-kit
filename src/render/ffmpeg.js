@@ -74,7 +74,9 @@ export async function hardwareEncoder() {
  * players guess, and the same file looks darker or greener on some of them.
  */
 // (sizes are rounded down to even numbers: 4:2:0 video cannot have an odd width or height)
-export const COLOR_FILTER = 'scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2:in_color_matrix=bt601:out_color_matrix=bt709:in_range=pc:out_range=tv,format=yuv420p';
+// accurate rounding: without it the range conversion rounds chroma 128 down to 127, which tints every
+// white a little green and a little darker (measured: 250 grey came out as 245,247,245)
+export const COLOR_FILTER = 'scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2:in_color_matrix=bt601:out_color_matrix=bt709:in_range=pc:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp,format=yuv420p';
 export const COLOR_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 
 /** Encoder arguments for a quality level. hw: a hardware encoder name or null (x264). */

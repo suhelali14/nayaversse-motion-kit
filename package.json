@@ -1,6 +1,6 @@
 {
   "name": "@nayaverse/motion-kit",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "The product video engine for developers and for anyone with an AI assistant: films made of code, previewed live, checked in plain words, and rendered crash-safe on any machine.",
   "type": "module",
   "license": "MIT",
@@ -70,14 +70,21 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "doctor": "node bin/motion-kit.js doctor --bench",
-    "samples": "node bin/motion-kit.js render examples/product-film/index.html --preset standard --out samples/product-film.mp4"
+    "samples": "node bin/motion-kit.js render examples/product-film/index.html --preset standard --out samples/product-film.mp4",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@fontsource-variable/baloo-2": "^5.3.0",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@fontsource/anton": "5.3.0",
+    "@fontsource/kalam": "^5.3.0",
     "@fontsource/playfair-display": "5.3.0",
+    "@iconify-json/fluent-emoji-flat": "^1.2.6",
+    "@lobehub/fluent-emoji-3d": "^1.1.0",
+    "playcanvas": "2.24.3",
     "playwright-core": "1.65.1",
+    "roughjs": "^4.6.6",
     "three": "^0.170.0"
   },
   "optionalDependencies": {
@@ -88,5 +95,9 @@
   },
   "bugs": {
     "url": "https://github.com/suhelali14/nayaversse-motion-kit/issues"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "typescript": "^5.9.3"
   }
 }

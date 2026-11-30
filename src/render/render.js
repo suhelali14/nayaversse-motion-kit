@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { capture, launch, openScene, sceneInfo } from './browser.js';
+import { capture, launch, openScene, sceneInfo, resolveGl } from './browser.js';
 import { countFrames, ffmpegPath, hardwareEncoder, must, shutterFilter, ssimAgainst, version as ffmpegVersion, videoArgs } from './ffmpeg.js';
 import { serve } from './server.js';
 import { verify } from '../qc/verify.js';
@@ -23,8 +23,8 @@ const KIT_VERSION = (() => {
 /** Quality levels. scale is the device pixel ratio over the page's CSS size (1920x1080 -> 960x540, 1080p, 4K). */
 export const PRESETS = {
   draft: { scale: 0.5, maxSamples: 1, crf: 23, x264: 'veryfast', quality: 'low' },
-  standard: { scale: 1, maxSamples: 4, crf: 18, x264: 'medium', quality: 'mid' },
-  master: { scale: 2, maxSamples: 6, crf: 15, x264: 'medium', quality: 'high' },
+  standard: { scale: 1, maxSamples: 8, crf: 18, x264: 'medium', quality: 'mid' },
+  master: { scale: 2, maxSamples: 10, crf: 15, x264: 'medium', quality: 'high' },
 };
 
 /**
@@ -53,8 +53,14 @@ export function workerBytes(width, height, scale) {
  * Workers that fit in free memory, keeping 1.5 GB for the system and room for the reference page,
  * at most cores - 1 and 4. A machine under 7.5 GB in all gets one worker.
  */
-export function autoWorkers({ width, height, scale, free = os.freemem(), total = os.totalmem(), cpus = os.cpus().length }) {
+export function autoWorkers({ width, height, scale, free = os.freemem(), total = os.totalmem(), cpus = os.cpus().length, engine = '', frames = Infinity }) {
   if (total < 7.5 * 1024 ** 3) return 1;
+  // an HTML film (no WebGL) needs far less per page than a 3D one; at least 30 frames a worker
+  if (engine === 'web') {
+    const per = 330e6 + width * scale * height * scale * 4 * 6;
+    const room = Math.floor((free - 0.8e9) / per);
+    return Math.max(1, Math.min(room, Math.max(1, cpus - 2), 6, Math.max(1, Math.floor(frames / 30))));
+  }
   const each = workerBytes(width, height, scale);
   const fit = Math.floor((free - 1.5e9 - each * 0.6) / each);
   return Math.max(1, Math.min(fit, Math.max(1, cpus - 1), 4));
@@ -135,9 +141,9 @@ export async function renderVideo(opts) {
   const out = path.resolve(opts.out);
   const outBase = out.replace(/\.mp4$/i, '');
   const partsDir = `${out}.parts`;
-  const gl = opts.gl || 'software';
   const isUrl = /^https?:\/\//.test(opts.page);
   const pageFile = isUrl ? null : path.resolve(opts.page);
+  const gl = resolveGl(opts.gl, pageFile);
   // the page's folder is stamped before anything is written next to it (the cues file, the film)
   const stamp = isUrl ? opts.page : folderStamp(path.dirname(pageFile), (p) => p === out || p.startsWith(outBase + '.') || p.startsWith(partsDir));
   fs.mkdirSync(partsDir, { recursive: true });
@@ -167,13 +173,18 @@ export async function renderVideo(opts) {
     if (!(F1 > F0)) throw new Error(`Nothing to render between ${opts.from ?? 0} s and ${opts.to ?? info.duration} s.`);
     const sp = await openScene(browser, url, { width: info.width, height: info.height, scale: 0.25 });
     const samples = await sp.evaluate(([a, b, f]) => Array.from({ length: b - a }, (_, i) => window.SCENE.samples((a + i) / f)), [F0, F1, fps]);
+    // frames where nothing changes since the one before, from the page's own timeline: captured once
+    const still = await sp.evaluate(([a, b, f]) => (typeof window.SCENE.same === 'function' ? Array.from({ length: b - a }, (_, i) => a + i > 0 && window.SCENE.same((a + i - 1) / f, (a + i) / f)) : []), [F0, F1, fps]).catch(() => []);
     await sp.close();
-    const chunks = planChunks(samples, F0, P.maxSamples);
+    const web = info.meta?.engine === 'web';
+    // an HTML film has no WebGL context to lose: longer chunks, and a sample of them checked against a fresh render
+    const chunks = planChunks(samples, F0, P.maxSamples, web ? 150 : 60);
+    chunks.forEach((c, i) => { c.index = i; c.check = !web || i % 4 === 0 || i === chunks.length - 1; });
     // output sizes are even (4:2:0 video); the encoder rounds down the same way
     const W = Math.floor(Math.round(info.width * P.scale) / 2) * 2, H = Math.floor(Math.round(info.height * P.scale) / 2) * 2;
     const asked = opts.workers && opts.workers !== 'auto' ? Math.floor(+opts.workers) : null;
     if (asked !== null && !(asked >= 1)) throw new Error('--workers must be a whole number, 1 or more');
-    const workers = asked ?? autoWorkers({ width: info.width, height: info.height, scale: P.scale });
+    const workers = asked ?? autoWorkers({ width: info.width, height: info.height, scale: P.scale, engine: info.meta?.engine, frames: F1 - F0 });
     const enc = hw || `libx264-${P.x264}`;
     log(`${W}x${H} at ${fps} fps, ${F1 - F0} frames in ${chunks.length} chunks, ${workers} worker${workers > 1 ? 's' : ''}, ${gl} GL, ${enc}`);
 
@@ -226,6 +237,7 @@ export async function renderVideo(opts) {
 
     const queue = chunks.filter((c) => !c.ok);
     let aborted = null;
+    let reused = 0;
     const encodeChunk = async (page, c) => {
       const tmp = c.file.replace(/\.mp4$/, `.try${c.tries}.tmp.mp4`);
       const ff = spawn(ffmpegPath(), ['-hide_banner', '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps * c.n), '-i', '-',
@@ -250,12 +262,16 @@ export async function renderVideo(opts) {
         ff.stdin.once('drain', ok); ff.stdin.once('error', bad); ff.once('close', gone);
       });
       try {
+        let prev = null;
         for (let f = c.a; f < c.b; f++) {
+          // a frame the timeline says is unchanged reuses the last picture (one sample only)
+          if (c.n === 1 && prev && still[f - F0]) { await write(prev); reused++; done++; fresh++; c.written++; if (fresh % 10 === 0) progress(); continue; }
           for (let s = 0; s < c.n; s++) {
             if (aborted) throw new Error('stopped');
-            const t = (f + (c.n > 1 ? (s / c.n) * 0.5 : 0)) / fps;
+            const t = (f + (c.n > 1 ? (s / c.n) * 0.35 : 0)) / fps;
             const jpg = await within(capture(page, t), 90_000, `the page did not answer for 90 s at ${t.toFixed(2)} s`);
             await write(jpg);
+            prev = c.n === 1 ? jpg : null;
           }
           done++; fresh++; c.written++;
           if (fresh % 10 === 0) progress();
@@ -268,7 +284,7 @@ export async function renderVideo(opts) {
         if (n !== c.b - c.a) throw new Error(`chunk has ${n} frames, expected ${c.b - c.a}`);
         // the self-check: the middle frame against a fresh render of the same moment. After two
         // failed tries the bar is lowered (motion blur and grain differ a little), never dropped.
-        if (opts.verify !== false) {
+        if (opts.verify !== false && c.check !== false) {
           const m = Math.floor((c.b - c.a) / 2);
           const refFile = path.join(partsDir, `ref-${c.key}-${c.tries}.jpg`);
           let score = null;
@@ -342,9 +358,9 @@ export async function renderVideo(opts) {
     const final = placeFinal(tmp, out, log);
     if (!opts.keepParts) fs.rmSync(partsDir, { recursive: true, force: true });
     const minutes = (Date.now() - t0) / 60000;
-    log(`${final}  ${W}x${H}, ${frames} frames, ${minutes.toFixed(1)} min`);
+    log(`${final}  ${W}x${H}, ${frames} frames, ${minutes.toFixed(1)} min${reused ? `, ${reused} unchanged frames reused` : ''}`);
     const check = await verify(final, { expect: { width: W, height: H, frames } }).catch((e) => ({ ok: false, problems: [`could not check: ${e.message}`] }));
-    return { file: final, width: W, height: H, fps, frames, minutes, workers, encoder: enc, check };
+    return { file: final, width: W, height: H, fps, frames, minutes, workers, encoder: enc, check, reused };
   } finally {
     await browser?.close().catch(() => {});
     await srv?.close();
@@ -352,7 +368,8 @@ export async function renderVideo(opts) {
 }
 
 /** Full-size stills at the given times: <outDir>/still-<t>.jpg. */
-export async function renderStills({ page, times, outDir, preset = 'master', gl = 'software', query = {}, mounts }) {
+export async function renderStills({ page, times, outDir, preset = 'master', gl = 'auto', query = {}, mounts }) {
+  gl = resolveGl(gl, /^https?:/.test(page) ? null : path.resolve(page));
   const P = PRESETS[preset];
   if (!P) throw new Error(`Unknown preset "${preset}". Use draft, standard or master.`);
   const pageFile = path.resolve(page);
@@ -383,7 +400,8 @@ export async function renderStills({ page, times, outDir, preset = 'master', gl 
  * A contact sheet: small frames every `step` seconds, labelled with their time, composed in the
  * browser itself (no image library needed). Returns the sheet's path.
  */
-export async function renderSheet({ page, out, step = 0.5, cols = 6, gl = 'software', query = {}, mounts }) {
+export async function renderSheet({ page, out, step = 0.5, cols = 6, gl = 'auto', query = {}, mounts }) {
+  gl = resolveGl(gl, /^https?:/.test(page) ? null : path.resolve(page));
   const pageFile = path.resolve(page);
   const srv = await serve(path.dirname(pageFile), { mounts });
   let browser = null;

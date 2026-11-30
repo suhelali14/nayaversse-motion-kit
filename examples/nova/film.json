@@ -1,17 +1,88 @@
 {
+  "engine": "3d",
   "size": "16:9",
   "look": "midnight",
-  "brand": { "name": "NOVA", "tagline": "Your business. One growth engine.", "accent": "#4f8cff", "accent2": "#9b5cff" },
-  "voice": { "voice": "en-US-AndrewMultilingualNeural" },
+  "brand": {
+    "name": "NOVA",
+    "tagline": "Your business. One growth engine.",
+    "accent": "#4f8cff",
+    "accent2": "#9b5cff"
+  },
+  "voice": {
+    "voice": "en-US-AndrewMultilingualNeural"
+  },
   "music": "score",
   "mood": "dark",
   "scenes": [
-    { "scene": "hook", "seconds": 5, "text": "Growing a business *shouldn't be complicated.*", "say": "Growing a business shouldn't be complicated." },
-    { "scene": "problem", "seconds": 6, "lines": ["Too many tools.", "Too many decisions.", "Too little clarity."], "items": ["Ads", "Email", "Analytics", "CRM", "Social", "Reports", "Chat", "Sheets"], "say": "Too many tools. Too many decisions. Too little clarity." },
-    { "scene": "reveal", "seconds": 7, "kicker": "Meet", "screen": "dashboard", "data": { "donut": { "title": "Engagement metrics", "value": 68, "label": "active" } }, "say": "Meet NOVA. Campaigns, growth and engagement, in one clear view." },
-    { "scene": "feature", "seconds": 3.7, "text": "Launch *smarter* campaigns.", "visual": "flow", "say": "Launch smarter campaigns." },
-    { "scene": "feature", "seconds": 3.6, "text": "Understand *what works.*", "visual": "chart", "say": "Understand what works." },
-    { "scene": "feature", "seconds": 3.7, "text": "Discover your *next opportunity.*", "visual": "radar", "say": "Discover your next opportunity." },
-    { "scene": "finale", "seconds": 11, "text": "One platform. *Endless possibilities.*", "say": ["One platform. Endless possibilities.", "NOVA. Your business. One growth engine."] }
+    {
+      "scene": "hook",
+      "seconds": 5,
+      "text": "Growing a business *shouldn't be complicated.*",
+      "say": "Growing a business shouldn't be complicated."
+    },
+    {
+      "scene": "problem",
+      "seconds": 6,
+      "lines": [
+        "Too many tools.",
+        "Too many decisions.",
+        "Too little clarity."
+      ],
+      "items": [
+        "Ads",
+        "Email",
+        "Analytics",
+        "CRM",
+        "Social",
+        "Reports",
+        "Chat",
+        "Sheets"
+      ],
+      "say": "Too many tools. Too many decisions. Too little clarity."
+    },
+    {
+      "scene": "reveal",
+      "seconds": 7,
+      "kicker": "Meet",
+      "screen": "dashboard",
+      "data": {
+        "donut": {
+          "title": "Engagement metrics",
+          "value": 68,
+          "label": "active"
+        }
+      },
+      "say": "Meet NOVA. Campaigns, growth and engagement, in one clear view."
+    },
+    {
+      "scene": "feature",
+      "seconds": 3.7,
+      "text": "Launch *smarter* campaigns.",
+      "visual": "flow",
+      "say": "Launch smarter campaigns."
+    },
+    {
+      "scene": "feature",
+      "seconds": 3.6,
+      "text": "Understand *what works.*",
+      "visual": "chart",
+      "say": "Understand what works."
+    },
+    {
+      "scene": "feature",
+      "seconds": 3.7,
+      "text": "Discover your *next opportunity.*",
+      "visual": "radar",
+      "say": "Discover your next opportunity."
+    },
+    {
+      "scene": "finale",
+      "seconds": 11,
+      "text": "One platform. *Endless possibilities.*",
+      "say": [
+        "One platform. Endless possibilities.",
+        "NOVA. Your business. One growth engine."
+      ]
+    }
   ]
 }

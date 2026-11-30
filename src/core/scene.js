@@ -13,7 +13,11 @@ const cues = [];
  *   frame(t): set every element for time t
  *   samples(t): shutter samples for motion blur at t (default 1)
  */
-export function defineScene({ width, height, duration, fps = 30, frame, samples = () => 1, meta = {} }) {
+/**
+ * @param {{ width: number, height: number, duration: number, fps?: number, frame: (t: number) => any,
+ *   samples?: (t: number) => number, same?: ((a: number, b: number) => boolean) | null, meta?: object }} scene
+ */
+export function defineScene({ width, height, duration, fps = 30, frame, samples = (t) => 1 + 0 * t, same = null, meta = {} }) {
   if (typeof frame !== 'function') throw new Error('defineScene needs frame(t)');
   const scene = {
     width, height, duration, fps, meta,
@@ -21,6 +25,8 @@ export function defineScene({ width, height, duration, fps = 30, frame, samples 
     frame: (t) => frame(Math.max(0, Math.min(duration, t))),
     samples: (t) => Math.max(1, Math.round(samples(t))),
     cues: () => cues.slice().sort((a, b) => a.t - b.t),
+    // same(a, b): true when nothing on screen changes between two times, so a renderer can reuse a frame
+    ...(typeof same === 'function' ? { same: (a, b) => same(Math.max(0, a), Math.min(duration, b)) } : {}),
   };
   window.SCENE = scene;
   // WebGL can lose its context when memory runs out: the renderer reads this flag after every frame

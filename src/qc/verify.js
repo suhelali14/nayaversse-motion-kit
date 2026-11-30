@@ -30,7 +30,16 @@ export async function verify(file, { expect = {} } = {}) {
   for (const m of scan.stderr.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)) report.problems.push(`black from ${(+m[1]).toFixed(2)} s to ${(+m[2]).toFixed(2)} s`);
   const fs = [...scan.stderr.matchAll(/freeze_start: ([\d.]+)/g)].map((m) => +m[1]);
   const fe = [...scan.stderr.matchAll(/freeze_end: ([\d.]+)/g)].map((m) => +m[1]);
-  fs.forEach((a, i) => report.problems.push(`frozen from ${a.toFixed(2)} s${fe[i] ? ` to ${fe[i].toFixed(2)} s` : ''}`));
+  // a still picture is a fault only when it lasts (3 s or more mid-film); a hold that runs to the end is the end card
+  report.notes = [];
+  fs.forEach((a, i) => {
+    const end = fe[i] ?? report.duration ?? a;
+    const toEnd = fe[i] == null || (report.duration && report.duration - fe[i] < 0.1);
+    const len = end - a;
+    const what = `still from ${a.toFixed(2)} s${fe[i] ? ` to ${fe[i].toFixed(2)} s` : ' to the end'}`;
+    if (toEnd ? len > 4.5 : len >= 3) report.problems.push(`frozen: ${what}`);
+    else if (!toEnd) report.notes.push(what);
+  });
   if (report.audio) {
     report.loudness = await measure(file);
     if (report.loudness.truePeak > -1) report.problems.push(`true peak ${report.loudness.truePeak} dBTP is above -1 dBTP`);

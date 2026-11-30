@@ -27,7 +27,7 @@ import { listen, formatListen } from '../qc/listen.js';
 import { batch } from '../render/batch.js';
 import { brandFromUrl } from '../brand/brand.js';
 import { formatMake, make } from '../film/make.js';
-import { describeScenes } from '../film/plan.js';
+import { catalog as describeScenes } from '../web/plan.js';
 
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 const TEXT_EXT = /\.(html?|js|mjs|css|json|md|txt|svg|vtt|srt)$/i;

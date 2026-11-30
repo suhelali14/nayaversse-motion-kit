@@ -1,0 +1,766 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/suhelali14/nayaversse-motion-kit/src/web/film.schema.json",
+  "title": "motion-kit film.json",
+  "description": "A film described as data: the brand, the product's screens and the scenes. `motion-kit make` turns it into a video.",
+  "type": "object",
+  "required": [
+    "scenes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "engine": {
+      "enum": [
+        "html",
+        "3d"
+      ],
+      "description": "html (default): devices and screens as HTML. 3d: the dark 3D studio of 0.6."
+    },
+    "size": {
+      "enum": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:5"
+      ]
+    },
+    "fps": {
+      "enum": [
+        24,
+        25,
+        30,
+        50,
+        60
+      ]
+    },
+    "duration": {
+      "type": "number",
+      "minimum": 1,
+      "description": "Pads the last scene to this length."
+    },
+    "look": {
+      "enum": [
+        "studio",
+        "paper",
+        "mist",
+        "midnight",
+        "graphite",
+        "aurora",
+        "ember",
+        "gold",
+        "mono"
+      ]
+    },
+    "style": {
+      "enum": [
+        "clean",
+        "toon",
+        "sketch",
+        "cinematic"
+      ],
+      "description": "How the film is drawn: clean (default, a premium product film), toon (a cartoon), sketch (drawn by hand), cinematic (large-format cinema: letterbox, low-key light, slow heavy camera)."
+    },
+    "devices": {
+      "enum": [
+        "html",
+        "3d"
+      ],
+      "description": "How devices are drawn: html (light, any machine) or 3d (real hardware in physically based light, drawn by PlayCanvas around the live screens; needs WebGL2). Styles set their own default."
+    },
+    "mood": {
+      "type": "string"
+    },
+    "music": {
+      "description": "\"score\", a file of your own, or false.",
+      "anyOf": [
+        {
+          "const": false
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "voice": {
+      "anyOf": [
+        {
+          "const": false
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tagline": {
+          "type": "string"
+        },
+        "accent": {
+          "$ref": "#/$defs/hex"
+        },
+        "accent2": {
+          "$ref": "#/$defs/hex"
+        },
+        "logo": {
+          "type": "string",
+          "description": "An image file beside film.json."
+        },
+        "mark": {
+          "type": "string",
+          "maxLength": 2
+        },
+        "font": {
+          "enum": [
+            "inter",
+            "jakarta",
+            "anton",
+            "playfair"
+          ]
+        },
+        "display": {
+          "enum": [
+            "inter",
+            "jakarta",
+            "anton",
+            "playfair"
+          ]
+        },
+        "device": {
+          "enum": [
+            "silver",
+            "graphite",
+            "black",
+            "gold"
+          ]
+        },
+        "user": {
+          "type": "string"
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        },
+        "theme": {
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "screens": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/screen"
+          }
+        }
+      }
+    },
+    "screens": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/screen"
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/scene"
+      }
+    }
+  },
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "pair": {
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "row": {
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "screen": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "enum": [
+            "phone",
+            "desktop",
+            "laptop",
+            "tablet",
+            "browser"
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        },
+        "avatar": {
+          "type": "boolean"
+        },
+        "nav": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "navActive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tabs": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "range": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "action": {
+          "type": "string"
+        },
+        "hero": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 2
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "stats": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/row"
+          }
+        },
+        "chart": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "area",
+                "line",
+                "bars"
+              ]
+            },
+            "labels": {
+              "type": "array"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "value": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "legend": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "const": false
+                }
+              ]
+            },
+            "points": {
+              "type": "integer"
+            }
+          }
+        },
+        "list": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/row"
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/row"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "button": {
+          "type": "string"
+        },
+        "dock": {
+          "type": "boolean"
+        },
+        "form": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pair"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "toggle": {
+          "$ref": "#/$defs/pair"
+        },
+        "total": {
+          "$ref": "#/$defs/pair"
+        },
+        "success": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/pair"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "chat": {
+          "type": "array"
+        },
+        "search": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string",
+          "description": "A screenshot of the real product, beside film.json."
+        },
+        "back": {
+          "type": "boolean"
+        },
+        "app": {
+          "type": "string"
+        }
+      }
+    },
+    "step": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A screen to show."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tap": {
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            },
+            "screen": {
+              "type": "string"
+            },
+            "transition": {
+              "enum": [
+                "push",
+                "sheet",
+                "fade",
+                "cut"
+              ]
+            }
+          },
+          "required": [
+            "tap"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "toast": {
+              "type": "string"
+            },
+            "sub": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "toast"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "wait": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "wait"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scroll": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "scroll"
+          ]
+        }
+      ]
+    },
+    "scene": {
+      "type": "object",
+      "required": [
+        "scene"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scene": {
+          "enum": [
+            "statement",
+            "hook",
+            "problem",
+            "question",
+            "title",
+            "reveal",
+            "intro",
+            "brand",
+            "screen",
+            "dashboard",
+            "feature",
+            "showcase",
+            "flow",
+            "demo",
+            "interaction",
+            "stat",
+            "endcard",
+            "finale",
+            "end",
+            "outro",
+            "html",
+            "custom"
+          ]
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 60
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "say": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "lines": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string"
+          }
+        },
+        "kicker": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string"
+        },
+        "tagline": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "cta": {
+          "type": "string"
+        },
+        "props": {
+          "enum": [
+            "papers",
+            "paper",
+            "invoices",
+            "documents"
+          ]
+        },
+        "count": {
+          "type": "integer"
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "device": {
+          "enum": [
+            "phone",
+            "desktop",
+            "laptop",
+            "tablet",
+            "browser"
+          ]
+        },
+        "screen": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "string"
+        },
+        "zoom": {
+          "type": "number"
+        },
+        "side": {
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "stage": {
+          "const": "keep"
+        },
+        "continue": {
+          "type": "boolean"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "transition": {
+          "enum": [
+            "blur",
+            "fade",
+            "cut",
+            "push",
+            "zoom",
+            "black"
+          ]
+        },
+        "entrance": {
+          "enum": [
+            "blur",
+            "rise",
+            "ink",
+            "line",
+            "pop",
+            "write",
+            "fade",
+            "mask"
+          ]
+        },
+        "size": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "notes": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "maxLength": 24
+          },
+          "description": "With \"props\": \"papers\": handwritten notes stuck on the papers that show the problem."
+        },
+        "objects": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "description": "Named objects around the line (motion-kit objects --search word)."
+        },
+        "show": {
+          "enum": [
+            "list",
+            "dashboard"
+          ],
+          "description": "reveal: \"list\" (default when a dashboard scene follows) shows the records page and the next scene opens the dashboard with a click; \"dashboard\" shows the dashboard itself."
+        }
+      }
+    }
+  }
+}

@@ -89,7 +89,12 @@ const TEXT_BOXES = () => {
     const tn = walker.currentNode;
     if (!tn.textContent.trim()) continue;
     const el = tn.parentElement;
-    if (!el || el.closest('script,style') || opacity(el) < 0.15) continue;
+    if (!el || el.closest('script,style')) continue;
+    // text meant to be soft is not read: under a blur (a device out of focus) or half-faded (an entrance in flight)
+    const o = opacity(el);
+    let blurred = false;
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) { const m = /blur\(([\d.]+)px\)/.exec(getComputedStyle(n).filter); if (m && +m[1] >= 1.5) { blurred = true; break; } }
+    if (o < 0.55 || blurred) continue;
     const range = document.createRange();
     range.selectNodeContents(tn);
     // clipped by any ancestor that hides its overflow (odometer columns, masks): only the visible part counts
@@ -118,11 +123,13 @@ const TEXT_BOXES = () => {
     x.h = Math.min(x.h, r.glyph);
     x.font ||= getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
     x.color ||= getComputedStyle(el).color;
+    // text on a device the camera frames: cropping it at the frame's edge is the shot, not a fault
+    x.framed ||= !!el.closest('[data-allow-overflow]');
     blocks.set(b, x);
   }
   return [...blocks.values()].map((x) => ({
     text: x.text.replace(/\s+/g, ' ').trim().slice(0, 48),
-    l: (x.l - sr.left) / sx, t: (x.t - sr.top) / sx, r: (x.r - sr.left) / sx, b: (x.b - sr.top) / sx, h: x.h / sx, font: x.font, top: x.top, color: x.color,
+    l: (x.l - sr.left) / sx, t: (x.t - sr.top) / sx, r: (x.r - sr.left) / sx, b: (x.b - sr.top) / sx, h: x.h / sx, font: x.font, top: x.top, color: x.color, framed: !!x.framed,
   }));
 };
 
@@ -251,14 +258,14 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
       for (const b of boxes) {
         if (b.font) fonts.add(b.font);
         const over = Math.max(-b.l, -b.t, b.r - info.width, b.b - info.height);
-        if (over > 2) { const o = off.get(b.text) || { times: [], over: 0 }; if (!o.times.includes(t)) o.times.push(t); o.over = Math.max(o.over, over); off.set(b.text, o); }
+        if (over > 2 && !b.framed) { const o = off.get(b.text) || { times: [], over: 0 }; if (!o.times.includes(t)) o.times.push(t); o.over = Math.max(o.over, over); off.set(b.text, o); }
         if (b.h < (portrait ? 26 : 20)) small.set(b.text, Math.round(b.h));
         if (portrait && (b.t < info.height * 0.14 || b.b > info.height * 0.8)) add('tip', `"${b.text.replace(/\d/g, '#')}" sits in the ${b.t < info.height * 0.14 ? 'top 14%' : 'bottom 20%'} of a 9:16 film.`, 'Reels, Shorts and Stories put their buttons and captions there. Move text into the middle unless it is decoration.');
       }
       for (let i = 0; i < boxes.length; i++) {
         for (let j = i + 1; j < boxes.length; j++) {
           const a = boxes[i], c = boxes[j];
-          if (a.top === c.top) continue;
+          if (a.top === c.top || (a.framed && c.framed)) continue;
           const w = Math.min(a.r, c.r) - Math.max(a.l, c.l), h = Math.min(a.b, c.b) - Math.max(a.t, c.t);
           if (w <= 0 || h <= 0) continue;
           const smaller = Math.min((a.r - a.l) * (a.b - a.t), (c.r - c.l) * (c.b - c.t));
@@ -293,6 +300,7 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
         continue;
       }
       for (const b of boxes) {
+        if (b.framed) continue;
         const x = Math.max(0, Math.round(b.l * scale)), y = Math.max(0, Math.round(b.t * scale));
         const w = Math.min(Math.round((b.r - b.l) * scale), Math.round(info.width * scale) - x), h = Math.min(Math.round((b.b - b.t) * scale), Math.round(info.height * scale) - y);
         if (w < 6 || h < 6) continue;
@@ -324,6 +332,10 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
     // determinism: the same moments again, in a jumbled order, must come out the same
     const order = [keyTimes[5], keyTimes[0], keyTimes[3], keyTimes[1], keyTimes[4], keyTimes[2]];
     const stale = new Map();
+    // a page with no canvas has nothing that can remember a previous frame once its state matches: what
+    // differs then is the browser's glyph anti-aliasing (similarity about 0.999), not the film
+    const drawn = await page.evaluate(() => !!document.querySelector('canvas'));
+    const floor = drawn ? 0.999 : 0.995;
     for (const t of order) {
       await page.evaluate(async (tt) => { await window.SCENE.frame(tt); }, t);
       const snap = await page.evaluate(SNAPSHOT);
@@ -341,7 +353,7 @@ export async function checkPage(pageFile, { gl = 'software', mounts, samples = 2
       fs.writeFileSync(shot, await page.screenshot({ type: 'jpeg', quality: 92 }));
       if (sha(fs.readFileSync(shot)) !== sha(fs.readFileSync(first.shot))) {
         const s = await ssimImages(first.shot, shot);
-        if (s < 0.999) add('error', `At ${t} s the 3D or canvas picture depends on which moment was drawn before (similarity ${s.toFixed(3)}).`, 'Set every object\'s position, rotation, scale, material and every canvas drawing from t in frame(t), and clear canvases before drawing.');
+        if (s < floor) add('error', `At ${t} s the 3D or canvas picture depends on which moment was drawn before (similarity ${s.toFixed(3)}).`, 'Set every object\'s position, rotation, scale, material and every canvas drawing from t in frame(t), and clear canvases before drawing.');
       }
     }
     const staleList = [...stale].sort((a, b) => b[1].length - a[1].length);

@@ -1,15 +1,50 @@
 {
   "size": "16:9",
-  "look": "midnight",
-  "brand": { "name": "Orbit", "tagline": "Every review, answered.", "accent": "#4f8cff", "accent2": "#9b5cff" },
+  "fps": 30,
+  "look": "studio",
+  "brand": { "name": "Careline", "accent": "#0E9F6E", "tagline": "Your clinic. *Fully booked.*" },
   "music": "score",
-  "mood": "dark",
+  "app": {
+    "user": "Sunrise Clinic",
+    "screens": {
+      "today": {
+        "on": "desktop",
+        "title": "Today",
+        "subtitle": "Tuesday, 8 December",
+        "nav": ["Today", "Appointments", "Patients", "Payments", "Reports"],
+        "action": "New appointment",
+        "stats": [["Appointments", "42", "6 still to come"], ["New patients", "9", "This week"], ["Collected", "₹38,400", "Today"]],
+        "chart": { "title": "Visits", "type": "bars", "labels": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], "values": [31, 36, 33, 40, 38, 42] },
+        "list": { "title": "Next up", "rows": [["Anita Rao", "10:30 · Dr. Mehta", "Checked in", "Confirmed"], ["Rahul Verma", "10:45 · Dr. Iyer", "Follow-up", "Waiting"], ["Farah Khan", "11:00 · Dr. Mehta", "New", "Confirmed"], ["Vikram Shah", "11:15 · Dr. Iyer", "Report", "Booked"]] }
+      },
+      "home": {
+        "on": "phone",
+        "title": "Careline",
+        "hero": ["Next visit", "Today, 10:30"],
+        "stats": [["Doctors", "12"], ["Open slots", "18"]],
+        "button": "Book a visit",
+        "list": { "title": "Your visits", "rows": [["Dr. Mehta", "General physician", "Today", "Confirmed"]] },
+        "tabs": ["Home", "Visits", "Reports", "Profile"]
+      },
+      "book": {
+        "on": "phone",
+        "title": "Book a visit",
+        "form": [["Doctor", "Dr. Iyer, Dermatology"], ["Date", "Thu, 10 Dec"], ["Time", "11:15 am"]],
+        "toggle": ["Remind me on WhatsApp", true],
+        "button": "Confirm visit"
+      },
+      "booked": {
+        "on": "phone",
+        "success": { "title": "Visit booked", "value": "Thu, 11:15 am", "rows": [["Doctor", "Dr. Iyer"], ["Clinic", "Sunrise Clinic"], ["Token", "B-14"]] },
+        "button": "Done"
+      }
+    }
+  },
   "scenes": [
-    { "scene": "hook", "text": "Reviews pile up *faster than you can answer.*", "say": "Reviews pile up faster than you can answer." },
-    { "scene": "problem", "lines": ["Five apps.", "Forty tabs.", "No time."], "items": ["Maps", "Email", "Chat", "Social", "Sheets", "Calls"], "say": "Five apps. Forty tabs. No time." },
-    { "scene": "reveal", "kicker": "Meet", "screen": "dashboard", "say": "Meet Orbit." },
-    { "scene": "feature", "text": "Reply in *one tap.*", "visual": "flow", "data": { "title": "Reply", "steps": ["Read", "Draft", "Approve", "Send"], "done": "Reply sent" }, "say": "Reply in one tap." },
-    { "scene": "feature", "text": "See what *customers notice.*", "visual": "chart", "say": "See what customers notice." },
-    { "scene": "finale", "text": "One inbox. *Every review.*", "say": ["One inbox. Every review.", "Orbit. Every review, answered."] }
+    { "scene": "statement", "seconds": 3.5, "text": "Still booking patients *on paper?*", "props": "papers", "say": "Still booking patients on paper?" },
+    { "scene": "reveal", "seconds": 2.5, "devices": ["today", "home"], "tagline": "Appointments, patients and payments in one place." },
+    { "scene": "screen", "seconds": 3.5, "stage": "keep", "screen": "today", "say": "See your whole day at a glance." },
+    { "scene": "flow", "seconds": 4, "stage": "keep", "kicker": "Booking", "text": "Patients book in *two taps.*", "steps": ["home", { "tap": "Book a visit", "then": "book" }, { "tap": "Confirm visit", "then": "booked" }], "say": "Patients book in two taps." },
+    { "scene": "endcard", "seconds": 3, "url": "careline.example" }
   ]
 }

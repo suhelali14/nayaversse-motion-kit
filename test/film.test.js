@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describeScenes, LOOKS, plan, sayLines, SCENES, SIZES, validate, VOICE_LEAD } from '../src/film/plan.js';
-import { findSpec, formatMake, prepare, readSpec } from '../src/film/make.js';
+import { findSpec, formatMake, prepare, readSpec, engineOf } from '../src/film/make.js';
 import { createFilm, guideText } from '../src/cli/create.js';
 
 const SPEC = () => ({
@@ -67,12 +67,12 @@ test('a described film folder: found, read, prepared without a voice', async () 
     const specFile = findSpec(r.dir);
     assert.equal(path.basename(specFile), 'film.json');
     const spec = readSpec(specFile);
-    assert.deepEqual(validate(spec), []);
+    assert.deepEqual(engineOf(spec).validate(spec), []);
     fs.writeFileSync(specFile, JSON.stringify({ ...spec, voice: false }));
     const pre = await prepare(specFile);
     assert.equal(pre.lines.length, 0);
     assert.ok(pre.plan.duration > 10);
-    assert.match(fs.readFileSync(pre.page, 'utf8'), /runFilm\(\)/);
+    assert.match(fs.readFileSync(pre.page, 'utf8'), /runWebFilm\(\)/);
     fs.writeFileSync(specFile, '{ not json');
     assert.throws(() => readSpec(specFile), /not valid JSON/);
     fs.writeFileSync(specFile, JSON.stringify({ scenes: [{ scene: 'hook' }] }));
@@ -86,11 +86,11 @@ test('a described film folder: found, read, prepared without a voice', async () 
 
 test('the guides: a short default, the long one and the API card on request', () => {
   const short = guideText();
-  assert.ok(short.length < 9000, `the default guide stays short (${short.length} characters)`);
+  assert.ok(short.length < 12500, `the default guide stays short (${short.length} characters)`);
   assert.match(short, /film\.json/);
   assert.match(guideText('custom'), /Hand-written films/);
   assert.match(guideText('api'), /defineScene/);
-  assert.ok(guideText('api').length < 9000);
+  assert.ok(guideText('api').length < 13000);
   assert.throws(() => guideText('nope'), /No guide/);
   assert.match(formatMake({ ok: true, film: 'a.mp4', seconds: 12, size: '16:9', took: '40 s', scenes: ['hook 0.0-4.5'], voice: 'none', check: 'passed' }), /Done: a\.mp4/);
 });
